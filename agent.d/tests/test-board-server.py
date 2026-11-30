@@ -67,6 +67,7 @@ class BoardAccessTests(unittest.TestCase):
                 status, headers, page = request("GET")
                 self.assertEqual(status, 401)
                 self.assertEqual(headers["Cache-Control"], "no-store")
+                self.assertEqual(headers["Referrer-Policy"], "same-origin")
                 self.assertNotIn(b"private first snapshot", page)
                 self.assertNotIn(b"http-equiv", page)
                 self.assertEqual(request("GET", path="/.lavish/ai-kit-overview/index.html")[0], 404)
@@ -75,7 +76,13 @@ class BoardAccessTests(unittest.TestCase):
                 other = "http://example.invalid"
                 self.assertEqual(request("POST", body="pin="+self.pin, Origin=other,
                                          **{"X-Forwarded-Host": "example.invalid", **form})[0], 403)
-                self.assertEqual(request("POST", body="pin=wrong", Origin=server.origin, **form)[0], 403)
+                status, _, page = request("POST", body="pin="+self.pin, Origin="null", **form)
+                self.assertEqual(status, 403)
+                self.assertIn(b"board sign-in page", page)
+                status, headers, page = request("POST", body="pin=wrong", Origin=server.origin, **form)
+                self.assertEqual(status, 403)
+                self.assertEqual(headers["Referrer-Policy"], "same-origin")
+                self.assertIn(b"Incorrect PIN", page)
                 status, headers, _ = request("POST", body="pin="+self.pin, Origin=server.origin, **form)
                 self.assertEqual(status, 303)
                 cookie = headers["Set-Cookie"]

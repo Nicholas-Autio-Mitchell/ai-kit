@@ -12,6 +12,13 @@ Conventions:
 
 ---
 
+## 2026-11-30 — Browser PIN sign-in
+
+The board's sign-in form now keeps its origin on same-origin submissions.
+Chrome reproduced the previous 403 with a valid PIN. After the fix, a fresh
+browser session signed in to the live board with the existing PIN. The HTTP
+and HTTPS tests also check rejection of opaque and foreign origins.
+
 ## 2026-11-30 — PIN-protected fleet overview
 
 The board can be shared at a stable path on the server's network address.

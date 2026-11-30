@@ -173,7 +173,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Referrer-Policy", "no-referrer")
+        # Browsers need the board's origin when they POST the PIN form.
+        self.send_header("Referrer-Policy", "same-origin")
         self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
                          f"script-src 'sha256-{SCRIPT_HASH}'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
         for key, value in headers.items():
@@ -222,7 +223,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(400)
             return
         if self.headers.get("Origin", self.server.origin) != self.server.origin:
-            self.send_body(403)
+            self.send_body(403, b'<p>Reopen the <a href="/ai-kit/board/">board sign-in page</a> and try again.</p>')
             return
         try:
             code, token = self.server.access.login(pin)
