@@ -24,6 +24,8 @@ UPSTREAM = "https://github.com/kunchenguid/firstmate.git"
 MODEL = os.environ.get("AGENT_GEMINI_MODEL") or "gemini-4-carbon[context=1m,reasoning_effort=high]"
 USAGE = """ai orchestrate [--continue] [--] [PROMPT ...]
 ai orchestrate prepare | doctor | board | status [TASK]
+ai orchestrate board share [--address IP] [--port PORT] [--cert FILE --key FILE]
+ai orchestrate board local | pin | unshare
 ai orchestrate enroll REPO [--name NAME]
 ai orchestrate goal TASK --minutes N
 ai orchestrate allow-check TASK --kind {build,test} --name NAME --minutes N
@@ -42,6 +44,25 @@ def run(*args, **kwargs):
 
 def helper(name, *args, **kwargs):
     return run(sys.executable, HERE / (name + ".py"), *args, **kwargs)
+
+
+def shared_board():
+    return helper("board_network", "ensure", stdout=subprocess.PIPE, text=True).stdout.strip()
+
+
+def board_command(args):
+    if args[:1] in (["share"], ["pin"], ["unshare"]):
+        helper("board_network", *args)
+    elif args == ["local"]:
+        helper("board", "open")
+    elif not args:
+        url = shared_board()
+        if url:
+            print(url)
+        else:
+            helper("board", "open")
+    else:
+        raise ValueError("See 'ai orchestrate --help' for board commands.")
 
 
 @contextlib.contextmanager
@@ -212,12 +233,17 @@ def launch(args):
         cli += ["--", " ".join(args)]
     with lock(FLEET_HOME / "state/ai-kit-lead.lock", exclusive_session=True):
         helper("budget", "ensure-watch")
+        try:
+            board_url = shared_board()
+        except subprocess.CalledProcessError:
+            print("The shared board could not start. The local board is available.", file=sys.stderr)
+            board_url = ""
         # The board and the lead may share an interactive terminal. Keep the background server's output in the fleet.
         with (FLEET_HOME / "state/ai-kit-board.log").open("ab") as log:
             companion = subprocess.Popen([sys.executable, str(HERE / "board.py"), "watch"],
                                          cwd=FLEET_HOME, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
         try:
-            print(f"Carbon · {context}\nBoard: ai orchestrate board", file=sys.stderr, flush=True)
+            print(f"Carbon · {context}\nBoard: {board_url or 'ai orchestrate board local'}", file=sys.stderr, flush=True)
             return subprocess.call(cli, cwd=FLEET_HOME)
         finally:
             companion.terminate()
@@ -229,7 +255,7 @@ def launch(args):
 
 
 def main(args):
-    if args[:1] in (["--help"], ["-h"], ["help"]):
+    if args[:1] in (["--help"], ["-h"], ["help"]) or args in (["board", "--help"], ["board", "-h"]):
         print(USAGE)
         return 0
     action = args[0] if args else ""
@@ -238,9 +264,12 @@ def main(args):
     for key in ("FM_STATE_OVERRIDE", "FM_DATA_OVERRIDE", "FM_CONFIG_OVERRIDE", "FM_PROJECTS_OVERRIDE"):
         os.environ.pop(key, None)
     if action in ("status", "check", "allow-check", "goal", "dispatch", "steer", "board"):
-        check_home()
+        if args[:2] == ["board", "share"] and not FLEET_HOME.exists():
+            prepare()
+        else:
+            check_home()
         if action == "board":
-            helper("board", "open", *args[1:])
+            board_command(args[1:])
         elif action in ("dispatch", "steer"):
             helper("worker", action, *args[1:])
         else:

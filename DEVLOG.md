@@ -12,6 +12,13 @@ Conventions:
 
 ---
 
+## 2026-11-30 — PIN-protected fleet overview
+
+The board can now be shared at a stable HTTPS path on the server's network
+address. Each server keeps its own PIN verifier and certificate. The shared
+view reads the same snapshot as Lavish and continues refreshing when the
+lead exits.
+
 ## 2026-11-30 — Gemini and multi-repository orchestration
 
 **What** — `ai gemini` launches Gemini through Cursor Agent. `ai orchestrate`

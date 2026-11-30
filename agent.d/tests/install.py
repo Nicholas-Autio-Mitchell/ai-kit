@@ -219,8 +219,7 @@ esac
         self.assertEqual(len(list((support / "agents").glob("*.md"))), 7)
         self.assertEqual(len(list((support / "codex-agents").glob("*.toml"))), 7)
         self.assertTrue((support / "DEVLOG.template.md").is_file())
-        # README.md at the repository root is the only manual; nothing ships one.
-        self.assertEqual(list(self.prefix.rglob("README*")), [])
+        self.assertEqual(list(self.prefix.rglob("README*")), [support / "orchestration/README.md"])
         process = self.successful(self.run_script(link, "--help"))
         self.assertIn("usage: kit ", process.stdout)
 

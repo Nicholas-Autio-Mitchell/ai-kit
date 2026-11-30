@@ -33,6 +33,10 @@ jobs:
       - name: Install ai-kit
         shell: /bin/bash {0}
         run: ./install.sh -y --prefix "$RUNNER_TEMP/ai-kit" --bin-dir "$RUNNER_TEMP/ai-bin" --name ai-test
+      - name: Test the PIN-protected network board
+        run: |
+          python3 agent.d/tests/test-board-server.py
+          python3 agent.d/tests/test-board-network.py
       # The suites and the launcher start with `#!/usr/bin/env bash`, so a `bash`
       # link first on PATH decides which Bash they all run under. A custom shell
       # gets no -e, so each step runs every suite and fails if any of them did.

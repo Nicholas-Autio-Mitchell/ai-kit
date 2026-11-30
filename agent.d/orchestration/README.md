@@ -46,11 +46,34 @@ the same name. Workers begin from the project's committed base. The chronicler
 can take over the writer's worktree to record tests and commit. Landing a branch
 and publishing its commits each require your direction.
 
-Open `ai orchestrate board` in another shell to see decisions, completed work
-and active tasks. The local Lavish board refreshes while the lead is running
-and shows its last observation time. After a restart, `ai orchestrate` reopens
-the fleet and `ai orchestrate --continue` also resumes Cursor's latest
-conversation in that fleet.
+The board shows decisions, completed work, active tasks and the time of its
+last observation. After a restart, `ai orchestrate` reopens the fleet and
+`ai orchestrate --continue` also resumes Cursor's latest conversation.
+
+## Open the board from another machine
+
+On each AI Kit server, run `ai orchestrate board share`. Enter your chosen
+PIN at the prompt and open the printed HTTPS address from a browser on the
+same network or VPN. The address has the form
+`https://<server-IP>:4389/ai-kit/board/`. Workers, other Lavish sessions and
+fleet controls remain local. The shared overview keeps refreshing after the
+lead exits.
+
+```bash
+ai orchestrate board                        # print the URL or reopen the shared listener
+ai orchestrate board share --address IP     # choose the server's LAN or VPN address
+ai orchestrate board pin                    # change the PIN and expire existing sessions
+ai orchestrate board unshare                # turn off network access
+ai orchestrate board local                  # open the loopback Lavish view
+```
+
+Sharing requires OpenSSL to generate a private per-server certificate. On the
+first visit, compare the SHA-256 fingerprint printed by `board share` with
+the certificate in your browser. For a certificate already trusted by your client, pass
+`--cert FILE --key FILE` to `board share`. The certificate must cover the IP
+you share. The PIN verifier and generated key stay in the fleet's private
+`config/ai-kit-board-access/` directory. After a server reboot, run
+`ai orchestrate board` or launch the lead to start sharing again.
 
 ## Grant more time
 

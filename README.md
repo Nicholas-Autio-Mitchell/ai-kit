@@ -3,7 +3,7 @@
 `ai` runs Claude Code, OpenAI Codex or Gemini through Cursor Agent in full-auto
 mode, either on your current branch or in a separate git worktree. With
 `ai orchestrate`, Gemini leads a team of specialists across repositories and
-reports decisions and completed work on a local dashboard. Install, update and
+reports decisions and completed work on a dashboard. Install, update and
 sign in to the provider CLIs you use.
 
 > **No sandbox, no approval prompts.** In place, the agent edits your working
@@ -79,7 +79,8 @@ and it can enroll that project and dispatch workers into isolated worktrees.
 ai orchestrate doctor       # check fleet dependencies, sign-ins and model access
 cd ~/dev
 ai orchestrate              # talk to Carbon
-ai orchestrate board        # open the local Lavish dashboard from a second shell
+ai orchestrate board share  # enable HTTPS access from another machine and set a PIN
+ai orchestrate board        # show the shared URL, or open the local Lavish board
 ```
 
 First Mate supervises workers using Cursor, Codex and Claude. Each task gets 30
