@@ -42,7 +42,9 @@ class NetworkBoard(unittest.TestCase):
             def call(*args, data=None, success=True):
                 proc = subprocess.run([*cmd, *args], input=data or "", capture_output=True, text=True,
                                       env=env, timeout=40)
-                self.assertEqual(proc.returncode == 0, success, proc.stderr)
+                if (proc.returncode == 0) != success:
+                    log = home / network.LOG
+                    self.fail(proc.stderr + (log.read_text(errors="replace")[-4096:] if log.exists() else ""))
                 return proc.stdout.strip()
 
             def observe(text):
@@ -88,6 +90,7 @@ class NetworkBoard(unittest.TestCase):
             self.assertEqual(call("ensure"), "")
             self.assertFalse(network.active(home))
             self.assertFalse((home / network.READY).exists())
+            self.assertNotIn("Traceback", (home / network.LOG).read_text())
 
 
 if __name__ == "__main__":

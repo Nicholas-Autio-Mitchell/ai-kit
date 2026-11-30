@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+from socketserver import TCPServer
 import ssl
 import stat
 import subprocess
@@ -238,6 +239,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class BoardServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # This direct-IP service has no DNS dependency. HTTPServer would reverse-resolve the bound address.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def finish_request(self, request, client_address):
         # Negotiate TLS in the connection's thread so a stalled handshake cannot block the listener.
         request.settimeout(8)

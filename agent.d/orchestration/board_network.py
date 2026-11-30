@@ -1,6 +1,5 @@
 """Publish the private fleet overview on one authenticated HTTPS endpoint."""
 import argparse
-import contextlib
 import fcntl
 import ipaddress
 import json
@@ -160,7 +159,7 @@ def serve(home, generation):
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         watcher = None
-        with contextlib.closing(server):
+        with server:
             try:
                 server.timeout = .5
                 next_check = next_watch = 0

@@ -36,7 +36,8 @@ class BoardAccessTests(unittest.TestCase):
             board.set_pin(self.home)
 
     def test_tls_login_read_refresh_rotate_and_path_isolation(self):
-        with board.create_server(self.home, "127.0.0.1", 0, "127.0.0.1") as server:
+        with patch("socket.getfqdn", side_effect=AssertionError("A direct-IP board must not require DNS")), \
+                board.create_server(self.home, "127.0.0.1", 0, "127.0.0.1") as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
