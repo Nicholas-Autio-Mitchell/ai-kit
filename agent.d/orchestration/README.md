@@ -59,6 +59,13 @@ same network or VPN. The address has the form
 fleet controls remain local. The shared overview keeps refreshing after the
 lead exits.
 
+If the server has an inbound firewall, allow TCP on the chosen port from
+your client IP. From the client, run
+`curl --noproxy '*' -kI --connect-timeout 5 https://<server-IP>:4389/ai-kit/board/`.
+A `401 Unauthorized` response confirms that the PIN page is reachable. This
+probe sends no PIN. A connection timeout calls for checking routing and
+firewall rules between the two machines.
+
 ```bash
 ai orchestrate board                        # print the URL or reopen the shared listener
 ai orchestrate board share --address IP     # choose the server's LAN or VPN address
