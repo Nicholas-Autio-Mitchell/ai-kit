@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# ai — run Claude or Codex autonomously, with a team of seven subagents, in
+# ai — run Claude, Codex, or Gemini autonomously, in
 # place on the current branch or on a new branch in its own git worktree.
 #
-#   ai [wt] [claude|codex] [-b REF] [-n NAME] [--] [prompt...]
+#   ai [wt] [claude|codex|gemini] [-b REF] [-n NAME] [--] [prompt...]
 #   ai worktrees [--fix]
 
 # ---- How we were invoked (captured before symlink resolution) --------------
@@ -17,23 +17,26 @@ usage() {
 
   if [ "$code" -ne 0 ]; then
     cat >&2 <<EOF
-usage: $invoked_as [wt] [claude|codex] [-b REF] [-n NAME] [--] [prompt...]
+usage: $invoked_as [wt] [claude|codex|gemini] [-b REF] [-n NAME] [--] [prompt...]
        $invoked_as worktrees [--fix]
+       $invoked_as orchestrate [--help] [prompt...]
 Run '$invoked_as --help' for details.
 EOF
     exit "$code"
   fi
 
   cat <<EOF
-$invoked_as: run Claude (default) or Codex autonomously with a team of seven subagents.
+$invoked_as: run Claude (default), Codex, or Gemini autonomously.
 
-usage: $invoked_as [wt] [claude|codex] [-b REF] [-n NAME] [--] [prompt...]
+usage: $invoked_as [wt] [claude|codex|gemini] [-b REF] [-n NAME] [--] [prompt...]
        $invoked_as worktrees [--fix]
+       $invoked_as orchestrate [--help] [prompt...]
 
 modes:
   (default)  work in place, on the current branch
   wt         work on a new branch, in a new worktree under <repo>.worktrees/
   worktrees  audit this repository's worktrees and direnv; --fix repairs them
+  orchestrate  start the Carbon lead and its First Mate fleet
 
 options:
   -b, --base REF   base of the worktree branch (default: the current branch)
@@ -44,6 +47,7 @@ options:
 defaults:
   claude opus, --effort max, permission prompts skipped (dontAsk fallback)
   codex  gpt-6-astra, highest effort, fast tier, --search, no sandbox/approvals
+  gemini Gemini 4 Carbon via Cursor, 1M context, High effort, Run Everything
   team   architect, chronicler, critic, precision-coder, researcher,
          security-auditor, test-engineer (temporary, hidden from git)
 
@@ -52,6 +56,7 @@ environment (with defaults):
   AGENT_CLAUDE_EFFORT           max                 (empty: omit the flag)
   AGENT_CLAUDE_PERMISSION_MODE  dontAsk             (empty: omit the flag)
   AGENT_CLAUDE_SETTING_SOURCES  user,project,local  (empty: omit the flag)
+  AGENT_GEMINI_MODEL            gemini-4-carbon[context=1m,reasoning_effort=high]
   AGENT_CODEX_MODEL             gpt-6-astra
   AGENT_CODEX_EFFORT            the model's highest
   AGENT_CODEX_TIER              fast                (empty: omit the flag)
@@ -81,12 +86,17 @@ while [ -h "$src" ]; do
   esac
 done
 script_dir="$(cd -P "$(dirname "$src")" >/dev/null 2>&1 && pwd)"
-support_dir="${AGENT_SUPPORT_DIR:-}"
-if [ -z "$support_dir" ]; then
-  support_dir="$script_dir/agent.d"                        # installed layout
-  if [ ! -d "$support_dir" ] && [ -d "$script_dir/../agent.d" ]; then
-    support_dir="$(cd "$script_dir/../agent.d" && pwd -P)" # source checkout
-  fi
+bundled_dir="$script_dir/agent.d"                          # installed layout
+if [ ! -d "$bundled_dir" ] && [ -d "$script_dir/../agent.d" ]; then
+  bundled_dir="$(cd "$script_dir/../agent.d" && pwd -P)"   # source checkout
+fi
+support_dir="${AGENT_SUPPORT_DIR:-$bundled_dir}"
+
+# A fleet session owns its working directory and does not scaffold the current one.
+if [ "${1:-}" = orchestrate ]; then
+  shift
+  export AI_KIT_LAUNCHER="$script_dir/$(basename "$src")"
+  exec python3 "$bundled_dir/orchestration/orchestrate.py" "$@"
 fi
 
 # ---- Model configuration ---------------------------------------------------
@@ -201,7 +211,7 @@ while [ "$#" -gt 0 ]; do
       use_worktree=1
       shift
       ;;
-    claude|codex)
+    claude|codex|gemini)
       [ -z "$agent" ] || break
       agent="$1"
       shift
@@ -339,180 +349,7 @@ direnv_note=""
 direnv_launch=()   # command prefix for the agent launch; empty = launch directly
 envrc_linked=""    # set when this launch linked the main .envrc into the worktree
 
-# direnv normalises paths inconsistently: `direnv allow` resolves symlinks, while
-# `direnv exec` only cleans the path. Feed both the PHYSICAL path so the token
-# `allow` writes is the one `exec` looks up.
-direnv_phys() { (cd -P -- "$1" 2>/dev/null && pwd -P); }
-
-# Direnv's inherited state describes the environment of whatever launched US,
-# not the directory we are asking about. That matters more than it
-# sounds: `direnv status --json` reports the caller's "loadedRC" right next to the
-# directory's "foundRC", each with its own "allowed" field, so a probe run from
-# inside any direnv-active shell — including the agent this script itself starts
-# under `direnv exec` — would otherwise see somebody else's allowed .envrc and
-# conclude that THIS one is allowed. Scrub that state from every direnv call,
-# preserving configuration such as DIRENV_CONFIG and DIRENV_BASH.
-direnv_scrub=(env)
-for _dv in DIRENV_DIFF DIRENV_DIR DIRENV_FILE DIRENV_WATCHES DIRENV_IN_ENVRC; do
-  direnv_scrub+=(-u "$_dv")
-done
-unset _dv
-
-# direnv_run <args...> — direnv, scrubbed and on a clock. The timeout is not
-# belt-and-braces: an .envrc that reads stdin, or one symlinked to a FIFO with no
-# writer, hangs `allow`/`exec` indefinitely and the agent would never start. Only
-# the short-lived probes get it; the launch itself must be able to run for hours.
-# Bash job control gives each child its own process group, so cancellation also
-# reaches the .envrc's children. This works with macOS Bash 3.2 and requires no
-# GNU timeout. The watchdog and any surviving children are always reaped/killed.
-direnv_run() (
-  set -m
-  command_pid="" watchdog_pid=""
-  trap '
-    [ -z "$command_pid" ] || kill -KILL -- "-$command_pid" 2>/dev/null || true
-    [ -z "$watchdog_pid" ] || kill -KILL -- "-$watchdog_pid" 2>/dev/null || true
-    wait 2>/dev/null || true
-  ' EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  trap 'exit 129' HUP
-  "${direnv_scrub[@]}" direnv "$@" </dev/null &
-  command_pid=$!
-  (
-    sleep 20
-    kill -TERM -- "-$command_pid" 2>/dev/null || exit 0
-    sleep 1
-    kill -KILL -- "-$command_pid" 2>/dev/null || true
-  ) >/dev/null 2>&1 &
-  watchdog_pid=$!
-  status=0
-  wait "$command_pid" 2>/dev/null || status=$?
-  # `return`, not `exit`: inside $( ), Bash 3.2 implements `exit` by unwinding to
-  # the command substitution, which restores the caller's stderr before the EXIT
-  # trap runs, so the trap's "Killed: 9 ( sleep 20; ... )" job notice escaped a
-  # caller's 2>/dev/null and reached the terminal.
-  return "$status"
-)
-
-# direnv_ok <dir> — true when direnv can RUN a command for <dir>: nothing is in
-# scope, or what is loads without error. `direnv exec` is the probe on purpose —
-# it is the exact code path the launch uses, so the probe cannot disagree with it.
-# This is NOT the question "is it allowed": on an explicitly DENIED .envrc, direnv
-# exec still runs the command, silently, with no environment, and exits 0.
-direnv_ok() { direnv_run exec "$(direnv_phys "$1")" true >/dev/null 2>&1; }
-
-# direnv_current — the trust checks below parse `direnv status --json`, which needs
-# direnv 2.33+. An older direnv is treated as absent, not as blocking every .envrc.
-direnv_current() { direnv_run version 2.33.0 >/dev/null 2>&1; }
-
-# direnv_allowed <dir> — STRICT, and fails CLOSED. True only when direnv positively
-# reports that the .envrc it found for <dir> is allowed. False for blocked (1),
-# explicitly denied (2), no .envrc at all, and for any output we cannot parse.
-#
-# Only "foundRC" is consulted, and only after the surrounding blob is sliced away:
-# scrubbing DIRENV_* already removes the caller's "loadedRC", and this makes a
-# stray second "allowed" harmless even if it does not. Failing closed on
-# unparseable output is deliberate — this predicate gates granting trust, so an
-# unrecognised direnv must disable the feature, never wave it through.
-# An optional second argument pins WHICH .envrc the answer is about: direnv
-# searches upward, so without it "allowed" might be describing an ancestor's file.
-# bless_envrc passes the exact path it is about to bless; the launch decision
-# leaves it off, because inheriting an allowed parent .envrc is legitimate there.
-direnv_allowed() {
-  local json found rcpath
-  # status may read/hash an .envrc too; reject FIFOs and directories before
-  # calling it, just as the trust-copy check does before allowing a file.
-  if [ -e "$1/.envrc" ] && [ ! -f "$1/.envrc" ]; then return 1; fi
-  json="$( cd "$(direnv_phys "$1")" 2>/dev/null && direnv_run status --json 2>/dev/null )" || return 1
-  case "$json" in *'"foundRC"'*) ;; *) return 1 ;; esac
-  found="${json#*\"foundRC\"}"
-  found="${found%%\"loadedRC\"*}"
-  case "$found" in *'"allowed"'*) ;; *) return 1 ;; esac
-  if [ -n "${2:-}" ]; then
-    rcpath="${found#*\"path\"}"; rcpath="${rcpath#*\"}"; rcpath="${rcpath%%\"*}"
-    [ "$rcpath" = "$2" ] || return 1
-  fi
-  printf '%s' "$found" | grep -qE '"allowed"[[:space:]]*:[[:space:]]*0'
-}
-
-# find_envrc <dir> — nearest .envrc/.env at or above <dir>, mirroring direnv's own
-# upward search. Empty output means direnv has nothing to load there.
-find_envrc() {
-  local d="$1"
-  [ -n "$d" ] || return 1
-  while :; do
-    [ -e "$d/.envrc" ] && { printf '%s\n' "$d/.envrc"; return 0; }
-    [ -e "$d/.env" ]   && { printf '%s\n' "$d/.env";   return 0; }
-    [ "$d" = "/" ] && return 1
-    d="$(dirname "$d")"
-  done
-}
-
-# link_envrc <dir> — give <dir> an .envrc of its own, pointing at the main
-# worktree's. The target is absolute so the link survives `git worktree move`.
-# Never clobbers: a repo post-checkout hook may already have made this exact link,
-# and the checked-out branch may carry a committed .envrc of its own. A DANGLING
-# link is replaced — it points nowhere, so there is nothing to preserve.
-link_envrc() {
-  local dir="$1" src="$main_worktree/.envrc" rc="$1/.envrc"
-  [ -f "$src" ] || return 1
-  if [ -e "$rc" ]; then
-    return 1
-  elif [ -L "$rc" ]; then
-    rm -f -- "$rc"
-  fi
-  ln -s "$src" "$rc" 2>/dev/null
-}
-
-# envrc_trusted_copy <rc> <src> — is <rc> the same .envrc as <src>, such that
-# <src>'s existing blessing may be extended to it? True for the symlink we create,
-# and for a byte-identical file (e.g. one a branch happens to have committed).
-envrc_trusted_copy() {
-  # -f, not -e, and it is load-bearing on both sides. -f follows symlinks and is
-  # true only for a REGULAR file, which rules out a directory named .envrc (direnv
-  # skips those and keeps walking up, so `allow` would bless an ancestor while we
-  # inspected something else) and a symlink to a FIFO or socket (where `cmp` and
-  # `direnv allow` read the stream twice and can be served different bytes each
-  # time — a deterministic version of the race below, and a hang besides).
-  [ -f "$1" ] && [ -f "$2" ] || return 1
-  # Bash compares device/inode directly; this follows symlinks on both platforms.
-  [ "$1" -ef "$2" ] && return 0
-  cmp -s "$1" "$2"
-}
-
-# bless_envrc <dir> — extend the main worktree's existing direnv trust to <dir>'s
-# copy. Deliberately conservative: it refuses to allow an .envrc whose contents the
-# user has not already allowed, and refuses while the source itself is blocked, so
-# `ai` can only ever propagate trust, never manufacture it.
-#
-# The DIRECTORY is passed to `direnv allow`, never "$dir/.envrc", and this is the
-# whole trick. Given a file, direnv resolves symlinks over the entire path — so it
-# blesses the shared target and leaves the worktree blocked, while still exiting 0.
-# Given a directory it resolves only the directory and then joins ".envrc" plainly,
-# recording the worktree's own path, which is the one `direnv exec` looks up. The
-# `-e "$rc"` guard matters here too: `allow` on a directory searches UPWARD, so
-# without it an empty worktree would bless some parent's .envrc instead.
-bless_envrc() {
-  local dir="$1" src="$main_worktree/.envrc" rc="$1/.envrc" phys
-  phys="$(direnv_phys "$dir")"
-  [ -f "$rc" ] || return 1
-  # Already blessed: nothing to do. (Worth checking — it is the common case on
-  # relaunch, and it keeps --fix from reporting repairs it did not make.)
-  direnv_allowed "$dir" "$phys/.envrc" && return 1
-  envrc_trusted_copy "$rc" "$src" || return 1
-  direnv_allowed "$main_worktree" "$(direnv_phys "$main_worktree")/.envrc" || return 1
-  direnv_run allow "$phys" >/dev/null 2>&1 || return 1
-  # Re-check what we just blessed. `direnv allow` re-reads the file, so anything
-  # able to write $rc between the comparison above and this point would otherwise
-  # have arbitrary content blessed. Deliberately no `direnv deny` on failure:
-  # deny resolves symlinks the same way allow does, so it would revoke the SHARED
-  # source instead of this copy. Report and refuse to load it.
-  if ! envrc_trusted_copy "$rc" "$src"; then
-    echo "WARN: $rc changed while it was being allowed — not loading it." >&2
-    return 1
-  fi
-  direnv_allowed "$dir" "$phys/.envrc"
-}
+. "$bundled_dir/direnv.sh"
 
 # setup_direnv — run once for the chosen working root, just before launch. Never
 # fatal: every failure downgrades to a plain launch and says why. A new worktree
@@ -790,6 +627,14 @@ if [ "$audit" -eq 1 ]; then
   exit $?
 fi
 
+if [ "$agent" = gemini ]; then
+  if ! command -v cursor-agent >/dev/null 2>&1; then
+    echo "Cursor Agent CLI is required for Gemini. Install it from https://cursor.com/docs/cli/installation." >&2
+    exit 127
+  fi
+  GEMINI_MODEL="${AGENT_GEMINI_MODEL:-gemini-4-carbon[context=1m,reasoning_effort=high]}"
+fi
+
 # ---- Establish the working root --------------------------------------------
 # Worktree mode: a fresh worktree. In-place mode: the repository root (or the
 # current directory when this isn't a repo), mirroring worktree mode so project
@@ -965,7 +810,7 @@ trap 'trap "" INT TERM HUP; exit 129' HUP
 # launch marks the working root trusted so Codex loads its project layers).
 agents_installed="none"
 no_agents="${AGENT_NO_AGENTS:-0}"
-if [ "$no_agents" != "1" ]; then
+if [ "$agent" != gemini ] && [ "$no_agents" != "1" ]; then
   case "$agent" in
     claude) team_dir="$work_dir/.claude/agents"; team_src="$support_dir/agents";       team_glob="*.md" ;;
     codex)  team_dir="$work_dir/.codex/agents";  team_src="$support_dir/codex-agents"; team_glob="*.toml" ;;
@@ -1047,6 +892,10 @@ case "$agent" in
     echo "settings:      ${CLAUDE_SETTING_SOURCES:-<claude default>} (user scope = ~/.claude/settings.json)" >&2
     echo "autorun:       bypass permissions${CLAUDE_PERMISSION_MODE:+, falling back to --permission-mode $CLAUDE_PERMISSION_MODE}" >&2
     ;;
+  gemini)
+    echo "model:         $GEMINI_MODEL (Cursor Agent)" >&2
+    echo "autorun:       Cursor Run Everything, sandbox disabled" >&2
+    ;;
 esac
 echo "team:          $agents_installed" >&2
 echo "direnv:        $direnv_note" >&2
@@ -1067,8 +916,16 @@ fi
 # ---- Build the guarded prompt ----------------------------------------------
 # Shared guardrails + logbook discipline. Commits are ALLOWED so the chronicler
 # can build a clean history; everything that rewrites or publishes history is not.
-scaffold_dir=".claude/agents"
-[ "$agent" = "codex" ] && scaffold_dir=".codex/agents"
+commit_responsibility=""
+scaffold_rule=""
+case "$agents_installed" in
+  none*) ;;
+  *)
+    commit_responsibility=" The chronicler owns milestone commits."
+    scaffold_rule="
+- .$agent/agents/ is a temporary scaffold for this session. Never commit it."
+    ;;
+esac
 if [ "$use_worktree" -eq 1 ]; then
   read -r -d '' guard_scope <<EOF || true
 Work only inside this Git worktree:
@@ -1078,15 +935,12 @@ $work_dir
 Rules:
 - Stay inside this worktree. Do not edit files outside it.
 - You MAY (and should) commit on THIS worktree's branch at meaningful
-  milestones — distinct, reviewable chunks with clear messages. This is the
-  chronicler's responsibility; it builds a clean, legible git history.
+  milestones — distinct, reviewable chunks with clear messages.$commit_responsibility
 - Do NOT push, force-push, rebase, reset --hard, switch branches, merge into
   other branches, or modify Git remotes/config.
 - A .envrc symlink may be present so that direnv hands you this project's
   environment. It is scaffolding, not part of your work: never commit, edit or
-  delete it.
-- $scaffold_dir/ is a temporary scaffold for this session and is removed when
-  the session ends. Never commit it, and do not rely on it persisting.
+  delete it.$scaffold_rule
 - Do not install global packages.
 - Prefer minimal, reviewable changes. Run relevant local tests when practical.
 EOF
@@ -1123,12 +977,9 @@ ${start_sha:-no commits yet}). Be correspondingly careful.
 Rules:
 - Stay inside this directory. Do not edit files outside it.
 - You MAY (and should) commit on the CURRENT branch at meaningful milestones —
-  distinct, reviewable chunks with clear messages. This is the chronicler's
-  responsibility; it builds a clean, legible git history.
+  distinct, reviewable chunks with clear messages.$commit_responsibility
 - Commit only the files that are part of YOUR work. Never use "git add -A" or
-  "git commit -a" blindly: stage explicit paths.$dirty_rule
-- $scaffold_dir/ is a temporary scaffold for this session and is removed when
-  the session ends. Never commit it, and do not rely on it persisting.
+  "git commit -a" blindly: stage explicit paths.$dirty_rule$scaffold_rule
 - Do NOT push, force-push, rebase, reset --hard, switch or create branches,
   merge, stash, or modify Git remotes/config.
 - Do not install global packages.
@@ -1166,6 +1017,8 @@ EOF
 fi
 
 read -r -d '' guard_common <<EOF || true
+Apply Ponytail. Reuse existing code and keep the change focused.
+
 $guard_scope
 
 Keep a development logbook at:
@@ -1178,68 +1031,30 @@ WHY (the key decision and the alternatives weighed), and HOW it was verified.
 $guard_finish
 EOF
 
-read -r -d '' guard_claude <<'EOF' || true
-You are operating in ULTRACODE mode at MAXIMUM effort: for any substantial
-work, drive a multi-agent workflow and adversarially verify before finalizing.
+guardrails="$guard_common"
+case "$agents_installed" in
+  none*) ;;
+  *)
+    read -r -d '' guard_team <<'EOF' || true
+Use the smallest team that can satisfy the acceptance criteria.
+Available specialists are researcher, architect, precision-coder, test-engineer,
+critic, security-auditor, and chronicler. Give each a single deliverable. Have
+them work directly and return evidence to you. Only you dispatch specialists.
 
-You have a bundled team of subagents in .claude/agents/. Use them deliberately:
-- researcher       : ground the work in the codebase and any external
-                     docs/APIs BEFORE designing.
-- architect        : own the big-picture, elegant, simple, future-proof design.
-- precision-coder  : implement with rigor — types, correctness, efficiency,
-                     throughput, and idiomatic code quality.
-- test-engineer    : write and run tests; reproduce bugs; verify behavior.
-- security-auditor : hunt vulnerabilities, unsafe patterns, missing error
-                     handling, and edge cases.
-- critic           : run a SECOND, adversarial review loop over every plan and
-                     diff; demand improvements until the result is as good as
-                     it can be.
-- chronicler       : keep DEVLOG.md current (features + the reasons/decisions
-                     behind them), write/maintain feature docs, and COMMIT at
-                     each meaningful milestone with clear messages so the
-                     history reads as distinct chunks of work.
-
-Default loop per chunk of work:
-  research -> design (architect) -> implement (precision-coder) +
-  test (test-engineer) -> review (critic + security-auditor) -> revise ->
-  chronicler documents + commits.
-
-The chronicler step is MANDATORY, not optional: a chunk is NOT done until
-DEVLOG.md has an entry (what / why / how-verified) and the milestone is
-committed. Invoke the chronicler at every milestone — that is how the
-"always-on documentarian" runs within a single session.
-
+Choose research or design when a concrete unknown needs it. For a substantive
+change, get an independent review and verification. Include the security
+auditor when trust boundaries change. Consolidate blocking findings into at
+most three focused correction passes per task, rechecking the cited findings.
+Stop early when resolved. At the limit, report the blocker and options. Optional
+suggestions never reopen work. The chronicler alone writes DEVLOG.md and commits a verified
+milestone in a Git repository. Collect its SHA, review findings, and test
+results. Report completed work or a decision that needs the user's input.
 EOF
+    guardrails="$guard_team
 
-read -r -d '' guard_codex <<'EOF' || true
-You have a bundled team of specialist SUBAGENTS defined in .codex/agents/
-(architect, precision-coder, critic, chronicler, test-engineer, researcher,
-security-auditor). Codex only spawns subagents when asked — so use them
-deliberately: spawn the right specialist(s) for each stage, in parallel where
-the work is independent, and consolidate their results.
-
-Default loop per chunk of work:
-  researcher (ground it) -> architect (design) -> precision-coder (implement) +
-  test-engineer (test) -> critic + security-auditor (adversarial review) ->
-  revise -> chronicler (document + commit).
-
-The chronicler is the ONLY committer and the sole writer of DEVLOG.md; its step
-is MANDATORY — a chunk is NOT done until DEVLOG.md has an entry (what / why /
-how-verified) and the milestone is committed. If subagent spawning is ever
-unavailable, embody each role yourself in the same order.
-
-EOF
-
-case "$agent" in
-  claude) guardrails="${guard_claude}
-${guard_common}" ;;
-  codex)  guardrails="${guard_codex}
-${guard_common}" ;;
+$guard_common"
+    ;;
 esac
-
-if [ "$agent" = codex ] && [ "$no_agents" = 1 ]; then
-  guardrails="$guard_common"
-fi
 
 # With a prompt, append it as the initial task turn; without one, the guardrails
 # become session context (Claude: --append-system-prompt) and the session waits.
@@ -1352,6 +1167,15 @@ $guardrails"
       # team directive in the system prompt, so you can /effort, /model, etc.,
       # then type your task.
       launch=(claude "${claude_args[@]}" --append-system-prompt "$guardrails")
+    fi
+    ;;
+  gemini)
+    launch=(cursor-agent --model "$GEMINI_MODEL" --yolo --sandbox disabled --trust)
+    if [ -n "$name" ] && [ "$use_worktree" -eq 0 ]; then
+      echo "note: use /rename in Cursor Agent to name the chat." >&2
+    fi
+    if [ -n "$prompt" ]; then
+      launch+=(-- "$guarded_prompt")
     fi
     ;;
 esac

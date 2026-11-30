@@ -1,9 +1,10 @@
 # ai-kit
 
-`ai` runs your `claude` (Claude Code) or `codex` (OpenAI Codex) CLI in full-auto
-mode with a team of seven specialist subagents, either in place on your current
-branch or on a new branch in its own git worktree. You install, update and log
-in to the CLI yourself; ai-kit never does.
+`ai` runs Claude Code, OpenAI Codex or Gemini through Cursor Agent in full-auto
+mode, either on your current branch or in a separate git worktree. With
+`ai orchestrate`, Gemini leads a team of specialists across repositories and
+reports decisions and completed work on a local dashboard. Install, update and
+sign in to the provider CLIs you use.
 
 > **No sandbox, no approval prompts.** In place, the agent edits your working
 > tree and can commit to your branch. Use `wt` for anything risky, and run `ai`
@@ -21,7 +22,7 @@ The installer asks for the payload directory (default
 `--prefix DIR`, `--bin-dir DIR` and `--name NAME` set them.
 `./install.sh --uninstall` (or `<prefix>/uninstall.sh`) removes it.
 
-To upgrade, `git pull && ./install.sh -y`. The installer finds the existing
+To upgrade, `git pull --ff-only && ./install.sh -y`. The installer finds the existing
 install through its command (in the command directory or on your `PATH`) or at
 the default directory, and reuses its settings; an option you pass still wins.
 It says when it finds none; for an install it cannot find, pass `--prefix DIR`.
@@ -34,19 +35,23 @@ installs the working tree anyway, recorded as `<commit>-dirty`; it is also what 
 source that is not a git clone (a downloaded ZIP) needs, recorded as `unknown`.
 
 Requires Linux or macOS, bash (macOS `/bin/bash` 3.2 works), git 2.31+, and
-`claude` and/or `codex` on your `PATH`. Optional: direnv 2.33+, and python3
-(lets Codex pick the model's highest effort from its model catalogue).
+at least one of `claude`, `codex` or `cursor-agent` on your `PATH`. Python 3
+enables provider sign-in and model checks during installation. Install direnv
+2.33+ for worktree environments. Orchestration has additional per-machine
+dependencies. [Fleet setup and usage](agent.d/orchestration/README.md)
 
 ## Usage
 
 ```
-ai [wt] [claude|codex] [-b REF] [-n NAME] [--] [prompt...]
+ai [wt] [claude|codex|gemini] [-b REF] [-n NAME] [--] [prompt...]
 ai worktrees [--fix]
+ai orchestrate [--continue] [--] [prompt...]
 ```
 
 ```bash
 ai "Add a rate limiter to the API"         # Claude, in place
 ai codex "Fix the failing auth test"       # Codex, in place
+ai gemini "Review the rollout plan"        # Gemini via Cursor
 ai                                         # interactive session, same setup
 ai wt -n auth "Refactor the login flow"    # new branch + worktree, named auth
 ai wt codex -b main "Start the v2 API"     # Codex, in a worktree cut from main
@@ -64,6 +69,24 @@ AGENT_CLAUDE_MODEL=sonnet ai "Fix a typo"  # override a default for one run
   `--fix` applies the safe repairs.
 - `claude` is the default agent. Put `--` before a prompt that starts with `-`.
 
+## Orchestration
+
+After running the fleet setup, start in the directory that contains your repositories.
+Carbon can read across that directory. Name a checkout when you ask for changes
+and it can enroll that project and dispatch workers into isolated worktrees.
+
+```bash
+ai orchestrate doctor       # check fleet dependencies, sign-ins and model access
+cd ~/dev
+ai orchestrate              # talk to Carbon
+ai orchestrate board        # open the local Lavish dashboard from a second shell
+```
+
+First Mate supervises workers using Cursor, Codex and Claude. Each task gets 30
+minutes of active work and up to three correction passes across specialists.
+You can grant a longer goal or a separate build or test allowance. Worker
+commits stay local until you ask to publish. [Setup, time budgets and recovery](agent.d/orchestration/README.md)
+
 ## What a run does
 
 - **Claude:** `--model opus` (the latest Opus), `--effort max`, no permission
@@ -72,13 +95,16 @@ AGENT_CLAUDE_MODEL=sonnet ai "Fix a typo"  # override a default for one run
 - **Codex:** `gpt-6-astra` at its highest supported reasoning effort, the fast
   service tier, live web search, and
   `--dangerously-bypass-approvals-and-sandbox`.
+- **Gemini** uses Carbon with 1M context and High effort in Cursor's Run
+  Everything mode. Use `cursor-agent models` to see your account's choices and
+  `AGENT_GEMINI_MODEL` to select one.
 - **Team:** architect, researcher, precision-coder, test-engineer, critic,
   security-auditor and chronicler, installed as `.claude/agents/*.md` or
   `.codex/agents/*.toml`, hidden from `git status`, and removed when the session
   ends. Edit them in `agent.d/`, commit, then re-run `./install.sh`.
-- **Workflow:** the agent loops research → design → implement → test → review;
-  the chronicler keeps `DEVLOG.md` and commits each milestone, unsigned unless
-  `AGENT_NO_GPG_SIGN=0`.
+- **Workflow:** the lead chooses the specialists a task needs. They use Ponytail
+  and return findings to the lead, who decides on corrections. The chronicler
+  keeps `DEVLOG.md` and commits milestones, unsigned unless `AGENT_NO_GPG_SIGN=0`.
 - **direnv:** if direnv is installed and the repository's `.envrc` is allowed,
   each worktree gets it linked and allowed, and the agent runs under
   `direnv exec`. ai-kit never installs direnv.

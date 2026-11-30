@@ -134,8 +134,19 @@ else
   exec %s "$@"
 fi
 """ % shlex.quote(REAL_GIT))
-        command(cls.tools / "codex", 'echo "codex-cli 0.154.0"\n')
-        command(cls.tools / "claude", 'echo "2.1.0 (Claude Code)"\n')
+        for name in ("claude", "codex", "cursor-agent"):
+            command(cls.tools / name, """\
+if [ -n "${INSTALL_TEST_PROBES:-}" ]; then printf '%s %s\\n' "${0##*/}" "$*" >> "$INSTALL_TEST_PROBES"; fi
+case "${0##*/} $*" in
+  *' --version') echo 1.0 ;;
+  'claude auth status --json') printf '{"loggedIn":%s,"email":"private@example.invalid"}\\n' "${INSTALL_TEST_SIGNED_IN:-true}" ;;
+  'codex login status') [ "${INSTALL_TEST_SIGNED_IN:-true}" = true ] ;;
+  'codex debug models') echo '{"models":[{"slug":"fixture-sol","visibility":"list","priority":0},{"slug":"gpt-6-astra"}]}' ;;
+  'cursor-agent status --format json') printf '{"isAuthenticated":%s}\\n' "${INSTALL_TEST_SIGNED_IN:-true}" ;;
+  'cursor-agent models') printf '%s\\n' 'gemini-4-carbon-high - Carbon High' 'gemini-4-neon-xhigh - Neon Extra High' ;;
+  *) exit 1 ;;
+esac
+""")
         for name in INSTALLERS:
             command(cls.tools / name, 'echo "${0##*/} $*" >>"$INSTALL_TEST_INSTALLER_LOG"; exit 1\n')
         cls.path = str(cls.tools) + os.pathsep + path_without(
@@ -212,6 +223,32 @@ fi
         self.assertEqual(list(self.prefix.rglob("README*")), [])
         process = self.successful(self.run_script(link, "--help"))
         self.assertIn("usage: kit ", process.stdout)
+
+    def test_installer_checks_configured_models_without_disclosing_account_details(self):
+        output = self.successful(self.install()).stderr
+        self.assertIn("Cursor catalogue lists gemini-4-carbon-high", output)
+        self.assertIn("Codex catalogue lists gpt-6-astra", output)
+        self.assertIn("Claude signed in. Requested model opus resolves at launch.", output)
+        self.assertNotIn("private@example.invalid", output)
+        output = self.successful(self.install(env={
+            "AGENT_GEMINI_MODEL": "gemini-4-neon[context=1m,reasoning_effort=xhigh]",
+            "AGENT_CODEX_MODEL": "unavailable", "AGENT_CLAUDE_MODEL": "fable",
+        })).stderr
+        self.assertIn("Cursor catalogue lists gemini-4-neon-xhigh", output)
+        self.assertIn("Codex catalogue does not list unavailable", output)
+        self.assertIn("Requested model fable resolves at launch.", output)
+
+    def test_signed_out_install_skips_model_lookups(self):
+        transcript = self.root / "provider-commands"
+        output = self.successful(self.install(env={
+            "INSTALL_TEST_SIGNED_IN": "false", "INSTALL_TEST_PROBES": str(transcript),
+        })).stderr
+        for provider in ("Claude", "Codex", "Cursor"):
+            self.assertIn(provider + " sign-in unconfirmed", output)
+        self.assertEqual(set(transcript.read_text().splitlines()), {
+            "claude --version", "codex --version", "cursor-agent --version",
+            "claude auth status --json", "codex login status", "cursor-agent status --format json",
+        })
 
     def head(self, source=None):
         return git(source or self.source, "rev-parse", "HEAD").strip()

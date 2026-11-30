@@ -202,6 +202,7 @@ class LauncherTests(unittest.TestCase):
         fake.write_text("#!" + sys.executable + "\n" + FAKE_AGENT)
         fake.chmod(0o755)
         (cls.fakebin / "claude").symlink_to("codex")
+        (cls.fakebin / "cursor-agent").symlink_to("codex")
         cls.old_direnv = shared_root / "direnv 2.32"
         cls.old_direnv.mkdir()
         (cls.old_direnv / "direnv").write_text(OLD_DIRENV)
@@ -724,6 +725,23 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(self.git("ls-files", ".claude"), ".claude/agents/mine.md\n")
         self.assertEqual(self.git("status", "--porcelain"), "")
         self.assertEqual(self.exclude.read_bytes(), before)
+
+    def test_gemini_waits_interactively_or_delivers_a_guarded_prompt(self):
+        record = self.successful("gemini")
+        self.assertEqual(record["argv"], [
+            "--model", "gemini-4-carbon[context=1m,reasoning_effort=high]",
+            "--yolo", "--sandbox", "disabled", "--trust",
+        ])
+        self.assertEqual(record["team"], {})
+        self.assertEqual(record["status"], "")
+        record = self.successful("wt", "gemini", "--", "-task", env={"AGENT_GEMINI_MODEL": "custom"})
+        self.assertEqual(record["argv"][1], "custom")
+        self.assertEqual(record["argv"][-2], "--")
+        self.assertTrue(record["argv"][-1].endswith("Task:\n-task"))
+        self.assertIn("Ponytail", record["argv"][-1])
+        self.assertIn(record["cwd"], record["argv"][-1])
+        self.assertNotIn(".claude/agents/", record["argv"][-1])
+        self.assertEqual(record["team"], {})
 
     # ---- direnv -----------------------------------------------------------
 

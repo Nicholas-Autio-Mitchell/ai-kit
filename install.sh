@@ -57,8 +57,8 @@ options:
   --uninstall     run uninstall.sh with the options that follow (--prefix DIR, -y)
   -h, --help      show this help
 
-ai-kit runs the claude (default) or codex on your PATH; install, update and log in to
-at least one yourself. direnv is used if present and never installed.
+ai-kit uses claude (default), codex and cursor-agent (Gemini) from your PATH.
+Install and sign in to the providers you use. direnv is used if present and never installed.
 EOF
 }
 
@@ -197,18 +197,21 @@ else
   warn "$REPO is not a git clone (--allow-dirty): the installed commit is recorded as unknown"
 fi
 
-have_claude=0; have_codex=0
+have_claude=0; have_codex=0; have_cursor=0
 command -v claude >/dev/null 2>&1 && have_claude=1
 command -v codex  >/dev/null 2>&1 && have_codex=1
+command -v cursor-agent >/dev/null 2>&1 && have_cursor=1
 if [ "$have_claude" -eq 1 ]; then ok "claude  $(claude --version 2>/dev/null | head -1)"; fi
 if [ "$have_codex"  -eq 1 ]; then ok "codex   $(codex  --version 2>/dev/null | head -1)"; fi
-agents_note="ai-kit runs the 'claude' (default) or 'codex' on your PATH; install, update and log in to them yourself."
-if [ "$have_claude" -eq 1 ] || [ "$have_codex" -eq 1 ]; then say "  $agents_note"; else warn "$agents_note"; fi
+if [ "$have_cursor" -eq 1 ]; then ok "cursor-agent $(cursor-agent --version 2>/dev/null | head -1)"; fi
+agents_note="ai-kit uses claude (default), codex and cursor-agent (Gemini) from your PATH. Install and sign in to the providers you use."
+if [ "$have_claude" -eq 1 ] || [ "$have_codex" -eq 1 ] || [ "$have_cursor" -eq 1 ]; then say "  $agents_note"; else warn "$agents_note"; fi
 
 if command -v python3 >/dev/null 2>&1; then
   ok "python3 $(python3 --version 2>&1 | awk '{print $2}')  (Codex supported-effort detection)"
+  python3 "$REPO/agent.d/providers.py" >&2
 else
-  warn "python3 not found — Codex uses known effort defaults (GPT-6 Astra: ultra) instead of its catalogue."
+  warn "python3 not found — Codex uses known effort defaults (GPT-6 Astra: ultra) instead of its catalogue. Sign-in checks and orchestration require Python."
 fi
 
 # Optional, and never installed. The launcher reads `direnv status --json`
@@ -554,5 +557,6 @@ say "      $CMD \"Fix the failing test in tests/test_login.py\"     # in place, 
 say "      $CMD wt \"Risky refactor\"                               # isolated worktree"
 say "      $CMD wt codex \"Fix the failing test\"                   # worktree, Codex"
 say ""
+say "  Check fleet setup: $CMD orchestrate doctor"
 say "  Uninstall: $PREFIX/uninstall.sh"
 say ""

@@ -559,8 +559,9 @@ R19="$(make_repo repo19 --envrc)"            # .envrc present, NEVER allowed
 mkdir -p "$WORK/trusted19"
 printf 'export TRUSTED19=1\n' > "$WORK/trusted19/.envrc"
 direnv allow "$WORK/trusted19"
-( cd "$R19" && PATH="$FAKEBIN:$PATH" AI_TEST_OUT="$OUT/t19" AGENT_NO_AGENTS=1 \
-    direnv exec "$WORK/trusted19" "$AI" codex wt -n forged "task" ) >"$OUT/t19.stdout" 2>"$OUT/t19.stderr"
+# Restore the fake CLI path after direnv has replaced the caller environment.
+( cd "$R19" && direnv exec "$WORK/trusted19" env PATH="$FAKEBIN:$PATH" AI_TEST_OUT="$OUT/t19" AGENT_NO_AGENTS=1 \
+    "$AI" codex wt -n forged "task" ) >"$OUT/t19.stdout" 2>"$OUT/t19.stderr"
 wt19="$(sed -n 's/^worktree: *//p' "$OUT/t19.stderr")"
 if [ ! -d "$wt19" ]; then
   bad "fixture: no worktree was created under the inherited direnv state" "$(tail -3 "$OUT/t19.stderr")"

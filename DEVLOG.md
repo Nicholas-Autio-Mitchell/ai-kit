@@ -12,6 +12,22 @@ Conventions:
 
 ---
 
+## 2026-11-30 — Gemini and multi-repository orchestration
+
+**What** — `ai gemini` launches Gemini through Cursor Agent. `ai orchestrate`
+runs a Carbon lead in a private First Mate fleet with seven Ponytail-aware
+specialists, trusted direnv worktrees, local commits and a Lavish overview.
+
+**Why** — The lead can research across repositories and delegate changes to a
+specific checkout. Specialists share one 30-minute active-work budget and up
+to three correction passes per task. Longer goals and named builds or tests
+get explicit allowances. The dashboard collects decisions and completed work.
+
+**How verified** — On Linux, Carbon read an additional workspace, and a Codex
+worker loaded its worktree environment and returned a completion report that
+appeared on the board. Repository tests exercise enrollment, provider checks,
+worker launch, named time allowances, correction limits and board rendering.
+
 ## 2026-10-17 — The installed commit is the version; a dirty clone is refused
 
 **What:** The commit replaces the version number. `<prefix>/manifest` now
