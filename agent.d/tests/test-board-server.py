@@ -36,15 +36,28 @@ class BoardAccessTests(unittest.TestCase):
             board.set_pin(self.home)
 
     def test_tls_login_read_refresh_rotate_and_path_isolation(self):
+        self.check_board_transport("https")
+
+    def test_http_login_and_cookie_without_a_certificate(self):
+        self.check_board_transport("http")
+        self.assertFalse((self.home / "config/ai-kit-board-access/tls.key").exists())
+
+    def check_board_transport(self, scheme):
         with patch("socket.getfqdn", side_effect=AssertionError("A direct-IP board must not require DNS")), \
-                board.create_server(self.home, "127.0.0.1", 0, "127.0.0.1") as server:
+                board.create_server(self.home, "127.0.0.1", 0, "127.0.0.1", scheme=scheme) as server:
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
-                cert = self.home / "config/ai-kit-board-access/tls-127.0.0.1.crt"
-                ctx = ssl.create_default_context(cafile=str(cert))
+                connect = http.client.HTTPConnection
+                options = {}
+                if scheme == "https":
+                    connect = http.client.HTTPSConnection
+                    cert = self.home / "config/ai-kit-board-access/tls-127.0.0.1.crt"
+                    options["context"] = ssl.create_default_context(cafile=str(cert))
+                self.assertEqual(server.origin, f"{scheme}://127.0.0.1:{server.server_port}")
+
                 def request(method, path=board.ROUTE, body=None, **headers):
-                    client = http.client.HTTPSConnection("127.0.0.1", server.server_port, context=ctx, timeout=3)
+                    client = connect("127.0.0.1", server.server_port, timeout=3, **options)
                     try:
                         client.request(method, path, body=body, headers=headers)
                         response = client.getresponse()
@@ -59,12 +72,17 @@ class BoardAccessTests(unittest.TestCase):
                 self.assertEqual(request("GET", path="/.lavish/ai-kit-overview/index.html")[0], 404)
                 self.assertEqual(request("GET", path=board.ROUTE.rstrip("/"))[1]["Location"], board.ROUTE)
                 form = {"Content-Type": "application/x-www-form-urlencoded"}
-                self.assertEqual(request("POST", body="pin="+self.pin, Origin="https://example.invalid", **form)[0], 403)
+                other = "http://example.invalid"
+                self.assertEqual(request("POST", body="pin="+self.pin, Origin=other,
+                                         **{"X-Forwarded-Host": "example.invalid", **form})[0], 403)
+                self.assertEqual(request("POST", body="pin=wrong", Origin=server.origin, **form)[0], 403)
                 status, headers, _ = request("POST", body="pin="+self.pin, Origin=server.origin, **form)
                 self.assertEqual(status, 303)
                 cookie = headers["Set-Cookie"]
-                for attr in ("Secure", "HttpOnly", "SameSite=Strict"):
+                for attr in ("HttpOnly", "SameSite=Strict"):
                     self.assertIn(attr, cookie)
+                self.assertEqual("; Secure" in cookie, scheme == "https")
+                self.assertEqual(cookie.startswith("__Secure-"), scheme == "https")
                 auth = {"Cookie": cookie.split(";")[0]}
                 status, headers, page = request("GET", **auth)
                 self.assertEqual(status, 200)
@@ -74,7 +92,7 @@ class BoardAccessTests(unittest.TestCase):
                 self.assertEqual(request("GET", **auth)[2], b"second snapshot")
                 self.assertEqual(request("GET", path=board.ROUTE+"../config/pin.json", **auth)[0], 404)
                 self.page.unlink()
-                self.page.symlink_to(self.home / "config/ai-kit-board-access/tls.key")
+                self.page.symlink_to(self.home / "config/ai-kit-board-access/pin.json")
                 self.assertEqual(request("GET", **auth)[0], 503)
                 self.rotate(new_pin())
                 self.assertEqual(request("GET", **auth)[0], 401)

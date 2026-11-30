@@ -52,19 +52,20 @@ last observation. After a restart, `ai orchestrate` reopens the fleet and
 
 ## Open the board from another machine
 
-On each AI Kit server, run `ai orchestrate board share`. Enter your chosen
-PIN at the prompt and open the printed HTTPS address from a browser on the
-same network or VPN. The address has the form
-`https://<server-IP>:4389/ai-kit/board/`. Workers, other Lavish sessions and
-fleet controls remain local. The shared overview keeps refreshing after the
+On each AI Kit server, run `ai orchestrate board share` for HTTPS (default
+port 4389) or `ai orchestrate board share --http` for HTTP (default port
+8080). Enter your PIN at the prompt and open the printed `/ai-kit/board/`
+address from a browser on the same network or VPN. Both modes require the
+PIN to read the overview. Plain HTTP sends the PIN, session cookie and
+board contents unencrypted. The shared overview keeps refreshing after the
 lead exits.
 
-If the server has an inbound firewall, allow TCP on the chosen port from
-your client IP. From the client, run
-`curl --noproxy '*' -kI --connect-timeout 5 https://<server-IP>:4389/ai-kit/board/`.
-A `401 Unauthorized` response confirms that the PIN page is reachable. This
-probe sends no PIN. A connection timeout calls for checking routing and
-firewall rules between the two machines.
+For a dedicated HTTP listener, run `ai orchestrate board share --http --address SERVER_IP --port 8080`
+with the server's LAN IP. Allow inbound TCP on the chosen port from the
+clients that should reach the page. From a client, run
+`curl --noproxy '*' -kI --connect-timeout 5 BOARD_URL` with the printed URL.
+A `401 Unauthorized` response confirms the PIN page is reachable. This probe
+sends no PIN.
 
 ```bash
 ai orchestrate board                        # print the URL or reopen the shared listener
@@ -74,7 +75,7 @@ ai orchestrate board unshare                # turn off network access
 ai orchestrate board local                  # open the loopback Lavish view
 ```
 
-Sharing requires OpenSSL to generate a private per-server certificate. On the
+HTTPS sharing uses OpenSSL to generate a private per-server certificate. On the
 first visit, compare the SHA-256 fingerprint printed by `board share` with
 the certificate in your browser. For a certificate already trusted by your client, pass
 `--cert FILE --key FILE` to `board share`. The certificate must cover the IP

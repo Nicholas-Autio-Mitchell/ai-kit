@@ -1,4 +1,4 @@
-"""Publish the private fleet overview on one authenticated HTTPS endpoint."""
+"""Publish the private fleet overview on one PIN-protected network endpoint."""
 import argparse
 import fcntl
 import ipaddress
@@ -55,16 +55,16 @@ def outward_address():
 
 
 def url(settings):
-    address = settings["address"]
-    host = "[" + address + "]" if ":" in address else address
-    return f'https://{host}:{settings["port"]}/ai-kit/board/'
+    return board_server.public_origin(settings.get("scheme", "https"), settings["address"], settings["port"]) + board_server.ROUTE
 
 
 def read_settings(home):
     try:
-        return json.loads((home / CONFIG).read_text())
+        settings = json.loads((home / CONFIG).read_text())
     except FileNotFoundError:
         return None
+    settings.setdefault("scheme", "https")  # Existing shares used HTTPS.
+    return settings
 
 
 def settings_for(args, previous):
@@ -73,15 +73,23 @@ def settings_for(args, previous):
     bind = ip(args.bind or (old.get("bind") if not args.address else None) or address, wildcard=True)
     if ipaddress.ip_address(address).version != ipaddress.ip_address(bind).version:
         raise ValueError("Bind and advertised IPs must use the same address family.")
-    port = args.port if args.port is not None else old.get("port", 4389)
+    previous_scheme = old.get("scheme", "https")
+    scheme = args.scheme or previous_scheme
+    port = args.port
+    if port is None and scheme == previous_scheme:
+        port = old.get("port")
+    if port is None:
+        port = 8080 if scheme == "http" else 4389
     if not 1 <= port <= 65535:
         raise ValueError("Choose a port from 1 through 65535.")
     if bool(args.cert) != bool(args.key):
         raise ValueError("Supply both --cert and --key for a custom TLS certificate.")
+    if scheme == "http" and args.cert:
+        raise ValueError("Use --https to configure a TLS certificate.")
     cert, key = old.get("cert"), old.get("key")
     if args.cert:
         cert, key = (str(p.expanduser().resolve(strict=True)) for p in (args.cert, args.key))
-    return dict(address=address, bind=bind, port=port, cert=cert, key=key)
+    return dict(address=address, bind=bind, port=port, cert=cert, key=key, scheme=scheme)
 
 
 def active(home):
@@ -93,13 +101,13 @@ def active(home):
     return False
 
 
-def fingerprint(home, generation):
+def ready_fingerprint(home, generation):
     try:
         fields = (home / READY).read_text().split()
     except FileNotFoundError:
         return None
-    if len(fields) == 2 and fields[0] == generation and active(home):
-        return fields[1]
+    if len(fields) in (1, 2) and fields[0] == generation and active(home):
+        return " ".join(fields[1:])  # HTTP is ready with an empty fingerprint.
     return None
 
 
@@ -107,8 +115,8 @@ def wait_stopped(home, generation=None):
     limit = time.monotonic() + 20
     while active(home):
         if generation:
-            digest = fingerprint(home, generation)
-            if digest:
+            digest = ready_fingerprint(home, generation)
+            if digest is not None:
                 return digest
         if time.monotonic() >= limit:
             raise RuntimeError("Previous board service is still shutting down. Retry shortly.")
@@ -118,7 +126,7 @@ def wait_stopped(home, generation=None):
 def ensure(home, settings):
     generation = settings["generation"]
     digest = wait_stopped(home, generation)
-    if digest:
+    if digest is not None:
         return digest
     (home / READY).unlink(missing_ok=True)
     with (home / LOG).open("ab") as log:
@@ -128,8 +136,8 @@ def ensure(home, settings):
     while time.monotonic() < limit:
         if process.poll() is not None:
             raise RuntimeError(f"Board service failed to start. See {home / LOG}.")
-        digest = fingerprint(home, generation)
-        if digest:
+        digest = ready_fingerprint(home, generation)
+        if digest is not None:
             return digest
         time.sleep(.05)
     process.terminate()
@@ -148,8 +156,10 @@ def serve(home, generation):
         settings = read_settings(home)
         if not settings or settings["generation"] != generation:
             return
+        scheme = settings["scheme"]
+        tls_args = dict(cert=settings["cert"], key=settings["key"]) if scheme == "https" else {}
         server = board_server.create_server(home, settings["bind"], settings["port"],
-                                            settings["address"], cert=settings["cert"], key=settings["key"])
+                                            settings["address"], scheme=scheme, **tls_args)
         stopping = False
 
         def stop(*_):
@@ -174,7 +184,8 @@ def serve(home, generation):
                             watcher = subprocess.Popen([sys.executable, str(HERE / "board.py"), "watch"], cwd=home)
                         next_watch = now + 3
                     if not (home / READY).exists():
-                        board.write_atomic(home / READY, generation + " " + server.fingerprint + "\n")
+                        record = generation + (" " + server.fingerprint if server.fingerprint else "")
+                        board.write_atomic(home / READY, record + "\n")
                     server.handle_request()
             finally:
                 (home / READY).unlink(missing_ok=True)
@@ -198,6 +209,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="action", required=True)
     share = sub.add_parser("share")
+    transport = share.add_mutually_exclusive_group()
+    transport.add_argument("--http", dest="scheme", action="store_const", const="http",
+                           help="serve the PIN and board over unencrypted HTTP")
+    transport.add_argument("--https", dest="scheme", action="store_const", const="https",
+                           help="serve the PIN and board over TLS")
     share.add_argument("--address")
     share.add_argument("--bind")
     share.add_argument("--port", type=int)
@@ -251,8 +267,9 @@ def main():
                 if old:
                     ensure(home, old)
                 raise
-        print("TLS certificate SHA-256: " + ":".join(digest[i:i + 2] for i in range(0, len(digest), 2)),
-              file=sys.stderr)
+        if digest:
+            print("TLS certificate SHA-256: " + ":".join(digest[i:i + 2] for i in range(0, len(digest), 2)),
+                  file=sys.stderr)
         print(url(new))
 
 

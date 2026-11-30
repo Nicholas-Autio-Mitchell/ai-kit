@@ -79,7 +79,7 @@ and it can enroll that project and dispatch workers into isolated worktrees.
 ai orchestrate doctor       # check fleet dependencies, sign-ins and model access
 cd ~/dev
 ai orchestrate              # talk to Carbon
-ai orchestrate board share  # enable HTTPS access from another machine and set a PIN
+ai orchestrate board share  # share the PIN-protected board (use --http for plain HTTP)
 ai orchestrate board        # show the shared URL, or open the local Lavish board
 ```
 

@@ -24,7 +24,7 @@ UPSTREAM = "https://github.com/kunchenguid/firstmate.git"
 MODEL = os.environ.get("AGENT_GEMINI_MODEL") or "gemini-4-carbon[context=1m,reasoning_effort=high]"
 USAGE = """ai orchestrate [--continue] [--] [PROMPT ...]
 ai orchestrate prepare | doctor | board | status [TASK]
-ai orchestrate board share [--address IP] [--port PORT] [--cert FILE --key FILE]
+ai orchestrate board share [--http | --https] [--address IP] [--port PORT] [--cert FILE --key FILE]
 ai orchestrate board local | pin | unshare
 ai orchestrate enroll REPO [--name NAME]
 ai orchestrate goal TASK --minutes N

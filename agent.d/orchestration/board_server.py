@@ -1,4 +1,4 @@
-"""Serve only the fleet overview on a PIN-protected HTTPS endpoint."""
+"""Serve the fleet overview on a PIN-protected HTTP or HTTPS endpoint."""
 import argparse
 import base64
 from collections import deque
@@ -30,7 +30,6 @@ ROUTE = "/ai-kit/board/"
 SESSION_SECONDS = 3600
 GUESS_WINDOW = 900
 MAX_FAILURES = 5
-COOKIE = "__Secure-ai_kit_board"
 PIN_FORMAT = re.compile(r"[0-9]{4,32}")
 LOGIN = b"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>AI Kit board sign-in</title>
@@ -196,7 +195,8 @@ class Handler(BaseHTTPRequestHandler):
         except cookies.CookieError:
             jar.clear()
         try:
-            authorized = self.server.access.verify_session(jar[COOKIE].value if COOKIE in jar else "")
+            name = self.server.cookie_name
+            authorized = self.server.access.verify_session(jar[name].value if name in jar else "")
             if not authorized:
                 self.send_body(401, LOGIN)
                 return
@@ -230,7 +230,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_body(503)
             return
         if token:
-            value = f"{COOKIE}={token}; Max-Age={SESSION_SECONDS}; Path={ROUTE}; Secure; HttpOnly; SameSite=Strict"
+            value = f"{self.server.cookie_name}={token}; Max-Age={SESSION_SECONDS}; Path={ROUTE}; HttpOnly; SameSite=Strict"
+            if self.server.tls is not None:
+                value += "; Secure"
             self.send_body(303, Location=ROUTE, **{"Set-Cookie": value})
         elif code == 429:
             self.send_body(429, b"Too many attempts. Please try again later.", **{"Retry-After": str(GUESS_WINDOW)})
@@ -248,36 +250,49 @@ class BoardServer(ThreadingHTTPServer):
         # Negotiate TLS in the connection's thread so a stalled handshake cannot block the listener.
         request.settimeout(8)
         try:
+            if self.tls is None:
+                return super().finish_request(request, client_address)
             with self.tls.wrap_socket(request, server_side=True) as stream:
                 super().finish_request(stream, client_address)
         except (OSError, ssl.SSLError):
             pass
 
 
-def create_server(home, bind, port, address, cert=None, key=None):
+def public_origin(scheme, address, port):
+    host = f"[{address}]" if ":" in str(address) else str(address)
+    if (scheme, port) not in (("http", 80), ("https", 443)):
+        host += f":{port}"
+    return f"{scheme}://{host}"
+
+
+def create_server(home, bind, port, address, cert=None, key=None, *, scheme="https"):
     bind, address = ipaddress.ip_address(bind), ipaddress.ip_address(address)
     if (bind.version != address.version or address.is_unspecified or
             any(ip.is_multicast or "%" in str(ip) for ip in (bind, address))):
         raise ValueError("Use a concrete server IP address.")
     if bool(cert) != bool(key):
         raise ValueError("Supply both the TLS certificate and its key.")
+    if scheme not in ("http", "https") or (scheme == "http" and cert):
+        raise ValueError("TLS certificates require HTTPS.")
     access = Access(home)
-    if not cert:
-        cert, key = automatic_certificate(access.path.parent, address)
-    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    tls.minimum_version = ssl.TLSVersion.TLSv1_2
-    tls.load_cert_chain(cert, key)
-    # A supplied PEM may include an intermediate chain. The browser displays the leaf's fingerprint.
-    pem = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", Path(cert).read_text(), re.S)[0]
-    fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
+    tls = None
+    fingerprint = None
+    if scheme == "https":
+        if not cert:
+            cert, key = automatic_certificate(access.path.parent, address)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls.load_cert_chain(cert, key)
+        # A supplied PEM may include an intermediate chain. The browser displays the leaf's fingerprint.
+        pem = re.search(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", Path(cert).read_text(), re.S)[0]
+        fingerprint = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest().upper()
     class Server(BoardServer):
         address_family = socket.AF_INET6 if bind.version == 6 else socket.AF_INET
     server = Server((str(bind), port), Handler)
     server.home, server.access, server.tls = home, access, tls
     server.fingerprint = fingerprint
-    host = f"[{address}]" if address.version == 6 else str(address)
-    actual_port = server.server_address[1]
-    server.origin = "https://" + host + (f":{actual_port}" if actual_port != 443 else "")
+    server.cookie_name = "__Secure-ai_kit_board" if tls else "ai_kit_board_http"
+    server.origin = public_origin(scheme, address, server.server_port)
     return server
 
 

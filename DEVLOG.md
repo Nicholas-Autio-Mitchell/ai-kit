@@ -14,10 +14,12 @@ Conventions:
 
 ## 2026-11-30 — PIN-protected fleet overview
 
-The board can now be shared at a stable HTTPS path on the server's network
-address. Each server keeps its own PIN verifier and certificate. The shared
-view reads the same snapshot as Lavish and continues refreshing when the
-lead exits.
+The board can be shared at a stable path on the server's network address.
+HTTPS is the default, and `board share --http` starts a dedicated HTTP
+listener on port 8080 for a trusted network. Both use the same server-side
+PIN check. The transport tests cover sign-in, unauthenticated access and
+switching protocols. The shared view reads the same snapshot as Lavish and
+continues refreshing when the lead exits.
 
 ## 2026-11-30 — Gemini and multi-repository orchestration
 

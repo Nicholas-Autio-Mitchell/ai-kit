@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +18,19 @@ import board_network as network
 
 
 class NetworkBoard(unittest.TestCase):
+    def test_protocol_switches_and_default_ports(self):
+        opts = SimpleNamespace(scheme=None, port=None, bind=None, address=None, cert=None, key=None)
+        legacy = dict(address="192.0.2.9", bind="192.0.2.9", port=4443, cert=None, key=None)
+        self.assertEqual(network.url(network.settings_for(opts, legacy)), "https://192.0.2.9:4443/ai-kit/board/")
+        opts.scheme = "http"
+        http_share = network.settings_for(opts, legacy)
+        self.assertEqual(http_share["port"], 8080)
+        self.assertEqual(network.url(http_share), "http://192.0.2.9:8080/ai-kit/board/")
+        opts.scheme = None
+        self.assertEqual(network.settings_for(opts, http_share), http_share)
+        opts.scheme = "https"
+        self.assertEqual(network.url(network.settings_for(opts, http_share)), "https://192.0.2.9:4389/ai-kit/board/")
+
     def test_ssh_route_and_ipv6_url(self):
         with patch.dict(os.environ, {"SSH_CONNECTION": "192.0.2.7 4321 2001:db8::8 22"}):
             self.assertEqual(network.outward_address(), "2001:db8::8")
@@ -85,6 +99,11 @@ class NetworkBoard(unittest.TestCase):
                     call("share", "--port", str(other.getsockname()[1]), success=False)
                     self.assertEqual(call("ensure"), expected)
                     self.assertEqual((home / network.READY).read_text(), generation)
+                http_url = f"http://127.0.0.1:{port}/ai-kit/board/"
+                self.assertEqual(call("share", "--http", "--port", str(port)), http_url)
+                self.assertEqual(call("ensure"), http_url)
+                self.assertEqual(len((home / network.READY).read_text().split()), 1)
+                self.assertEqual(call("share", "--https", "--port", str(port)), expected)
             finally:
                 call("unshare")
             self.assertEqual(call("ensure"), "")
