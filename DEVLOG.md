@@ -12,6 +12,32 @@ Conventions:
 
 ---
 
+## 2026-12-25 — Claude runs without the specialist team
+
+**What** — `bin/ai` installs the seven-agent team, and the `DEVLOG.md`
+scaffold that comes with it, for Codex only. A Claude launch gets no
+`.claude/agents/` and no roster or chronicler line. Its guardrails keep "Apply
+Ponytail", the scope rules, the logbook rule and the finish list, with or
+without a prompt. Codex keeps `.codex/agents/`. Orchestration is unchanged,
+and `agent.d/agents/*.md` stays because the fleet's `worker.py` builds its
+role briefs from it (`ROLE_DIR`). `ai --help` and the README now say the team
+is Codex-only.
+
+**Why** — The owner decided on 2026-12-25 that Claude should run without the
+team. Only the launcher's install step changes; the role files stay, because
+orchestration's role briefs are built from them.
+
+**How verified** — direnv-worktree section 2 now launches `wt claude` and
+asserts no team during the run, a prompt that applies Ponytail and names no
+specialist, and no `.claude/` or `DEVLOG.md` in `git status`. The codex-launch
+Claude test asserts the same of the appended system prompt, and that a tracked
+`.claude/agents/mine.md` is left alone. Claude's name probe no longer runs
+with a scaffold present, so the interrupt-after-scaffold check moved to a
+Codex launch, held in a fake `direnv` once the team and `DEVLOG.md` exist;
+review restored it after the first draft dropped it. Exported on its own, this
+commit passes codex-launch.sh (35/35), install.sh (43: 42 ok, 1 platform skip)
+and direnv-worktree.sh (100 passed, 0 failed).
+
 ## 2026-12-25 — Codex on GPT-6.3 Astra by default; a Gemini 4 Neon lead
 
 **What** — A bare `ai` now launches Codex on `gpt-6.3-astra` at its highest

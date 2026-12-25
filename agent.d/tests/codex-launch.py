@@ -36,7 +36,6 @@ if "AI" not in os.environ and not LAUNCHER.is_file():
     LAUNCHER = PACKAGE / "ai"
 LAUNCHER = LAUNCHER.resolve()
 CODEX_TEAM = sorted(path.name for path in (SUPPORT / "codex-agents").glob("*.toml"))
-CLAUDE_TEAM = sorted(path.name for path in (SUPPORT / "agents").glob("*.md"))
 RECIPE_HEADING = "Bring the committed work back to the regular branch:\n"
 REMOVED_OPTIONS = (["--here"], ["--wt"], ["--worktree"], ["--in-place"], ["--no-wt"],
                    ["--agent", "codex"], ["-a", "codex"], ["codex", "--here"],
@@ -181,6 +180,15 @@ def path_without(names, shadow_root):
     return os.pathsep.join(entries)
 
 
+# A direnv that holds its first call, the launch's version probe once the team and
+# DEVLOG.md are in place, and lists the scaffold it saw. direnv_run kills it.
+HOLDING_DIRENV = '''#!/bin/sh
+ls .codex/agents DEVLOG.md >"$AI_TEST_HOLD_DIRENV.tmp" 2>/dev/null
+mv "$AI_TEST_HOLD_DIRENV.tmp" "$AI_TEST_HOLD_DIRENV"
+exec sleep 30
+'''
+
+
 def model(slug, efforts, priority=1):
     return {
         "slug": slug,
@@ -207,6 +215,10 @@ class LauncherTests(unittest.TestCase):
         cls.old_direnv.mkdir()
         (cls.old_direnv / "direnv").write_text(OLD_DIRENV)
         (cls.old_direnv / "direnv").chmod(0o755)
+        cls.holding_direnv = shared_root / "holding direnv"
+        cls.holding_direnv.mkdir()
+        (cls.holding_direnv / "direnv").write_text(HOLDING_DIRENV)
+        (cls.holding_direnv / "direnv").chmod(0o755)
         cls.path = str(cls.fakebin) + os.pathsep + os.environ["PATH"]
         cls.path_without_direnv = str(cls.fakebin) + os.pathsep + path_without(
             ("direnv",), shared_root / "shadow")
@@ -676,8 +688,8 @@ class LauncherTests(unittest.TestCase):
 
     # ---- Ctrl-C -----------------------------------------------------------
 
-    def test_interrupt_before_the_launch_exits_130_and_removes_the_scaffold(self):
-        # Claude with a name probes `claude --help` after the scaffold exists and
+    def test_interrupt_before_the_launch_exits_130_and_leaves_nothing(self):
+        # Claude with a name probes `claude --help` after the traps are set and
         # before the real launch: the fake holds the probe until interrupted.
         ready = self.root / "probing"
         status, stderr, record = self.interrupted(
@@ -685,6 +697,18 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(status, 130, stderr)
         self.assertIsNone(record)  # the agent itself never started
         self.assert_no_scaffold(self.repo)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_interrupt_once_the_scaffold_exists_exits_130_and_removes_it(self):
+        ready = self.root / "scaffolded"
+        status, stderr, record = self.interrupted("codex", "task", ready=ready, env={
+            "AGENT_DIRENV": "1", "AI_TEST_HOLD_DIRENV": str(ready),
+            "PATH": str(self.holding_direnv) + os.pathsep + self.path})
+        self.assertEqual(status, 130, stderr)
+        self.assertIsNone(record)
+        self.assertIn("architect.toml", ready.read_text())  # the scaffold was there...
+        self.assertIn("DEVLOG.md", ready.read_text())
+        self.assert_no_scaffold(self.repo)  # ...and is gone
         self.assertEqual(self.git("status", "--porcelain"), "")
 
     def test_interrupt_during_the_run_reaches_the_agent_not_the_launcher(self):
@@ -703,7 +727,7 @@ class LauncherTests(unittest.TestCase):
 
     # ---- Claude -----------------------------------------------------------
 
-    def test_claude_omits_emptied_flags_and_keeps_a_tracked_team_file(self):
+    def test_claude_omits_emptied_flags_gets_no_team_and_keeps_a_tracked_agent_file(self):
         mine = self.repo / ".claude/agents/mine.md"
         mine.parent.mkdir(parents=True)
         mine.write_text("my own agent\n")
@@ -720,11 +744,14 @@ class LauncherTests(unittest.TestCase):
             "--dangerously-skip-permissions", "--name", "my session",
             "--append-system-prompt",
         ])
+        # Ponytail and the logbook rule, but no specialist roster or chronicler.
         workflow = record["argv"][-1]
-        for expected in (str(self.repo), ".claude/agents/", "DEVLOG.md", "chronicler"):
+        for expected in (str(self.repo), "Apply Ponytail", "DEVLOG.md"):
             self.assertIn(expected, workflow)
-        self.assertEqual(record["team_entries"], sorted(CLAUDE_TEAM + [".gitignore", "mine.md"]))
-        self.assertEqual(record["status"], "?? DEVLOG.md\n")
+        for unexpected in (".claude/agents/", "chronicler", "precision-coder", "specialist"):
+            self.assertNotIn(unexpected, workflow)
+        self.assertEqual(record["team_entries"], ["mine.md"])
+        self.assertEqual(record["status"], "")
         self.assertEqual(record["exclude"], before.decode())
         self.assertEqual(os.listdir(mine.parent), ["mine.md"])
         self.assertEqual(mine.read_text(), "my own agent\n")

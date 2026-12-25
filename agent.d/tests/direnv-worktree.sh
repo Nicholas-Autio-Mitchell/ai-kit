@@ -23,7 +23,7 @@
 #
 # Most launches use codex: everything before the agent starts is shared by both
 # agents, and a codex launch is cheaper. claude is used where the behaviour is
-# Claude's own (its flags, --name, its team directory). The one slow section, a
+# Claude's own (its flags, --name, no team). The one slow section, a
 # hanging .envrc that has to wait out the launcher's 20 s probe timeout, runs in
 # the background while the others run.
 set -uo pipefail
@@ -112,7 +112,7 @@ fi
   echo "MARKER:${AI_TEST_MARKER:-<unset>}"
   echo "DIRENV_FILE:${DIRENV_FILE:-<unset>}"
   if [ -n "${AI_TEST_OBSERVE:-}" ]; then
-    echo "TEAM:$(ls .claude/agents 2>/dev/null | grep -c '\.md$')"
+    [ -e .claude/agents ] && echo "TEAM:present" || echo "TEAM:none"
     git status --porcelain | sed 's/^/STATUS:/'
     echo "EXCLUDE:$(cksum <"$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude")"
   fi
@@ -268,7 +268,7 @@ fi
 ( cd "$ROOT" && "$AI" --badflag ) >"$OUT/bad" 2>&1; [ $? -eq 2 ] && ok "unknown flag exits 2" || bad "unknown flag exit code"
 
 echo
-echo "=== 2. claude in a worktree: placement, flags, environment, scaffold ==="
+echo "=== 2. claude in a worktree: placement, flags, environment, no team ==="
 R1="$(make_repo repo1 --envrc --allow)"
 exclude1="$R1/.git/info/exclude"
 exclude_sum="$(cksum <"$exclude1")"
@@ -300,14 +300,18 @@ ARG:alpha'
   || bad "prompt argument malformed" "$(grep -B2 '^ARGV_END$' "$OUT/t2")"
 have "$OUT/t2" "MARKER:from-repo1" && ok "claude inherited \$AI_TEST_MARKER from the .envrc" \
   || bad "claude did not get the direnv environment" "$(grep MARKER "$OUT/t2" 2>&1)"
-have "$OUT/t2" "TEAM:7" && ok "during the run, .claude/agents holds the seven-agent team" \
-  || bad "team not installed" "$(grep '^TEAM:' "$OUT/t2")"
-if ! grep -q '^STATUS:?? DEVLOG.md$' "$OUT/t2"; then
+have "$OUT/t2" "TEAM:none" && ok "during the run, claude has no .claude/agents team" \
+  || bad "claude got a team" "$(grep '^TEAM:' "$OUT/t2")"
+have "$OUT/t2" "ARG:Apply Ponytail." && ! have "$OUT/t2" "chronicler" && ! have "$OUT/t2" "precision-coder" \
+  && ok "claude's prompt applies Ponytail with no specialist roster" \
+  || bad "claude's prompt lacks Ponytail or names the team" "$(grep -m3 -E 'Ponytail|chronicler|precision-coder' "$OUT/t2")"
+# The worktree's .envrc link proves `git status` ran; nothing else may show.
+if ! grep -q '^STATUS:?? .envrc$' "$OUT/t2"; then
   bad "git status was not captured during the run" "$(grep '^STATUS:' "$OUT/t2" | tr '\n' ' ')"
-elif grep -q '^STATUS:.*\.claude' "$OUT/t2"; then
-  bad "git status shows the scaffold during the run" "$(grep '^STATUS:' "$OUT/t2" | tr '\n' ' ')"
+elif grep -qE '^STATUS:.*(\.claude|DEVLOG\.md)' "$OUT/t2"; then
+  bad "git status shows a scaffold during the run" "$(grep '^STATUS:' "$OUT/t2" | tr '\n' ' ')"
 else
-  ok "git status does not list .claude/ during the run"
+  ok "git status shows no .claude/ or DEVLOG.md scaffold during the run"
 fi
 have "$OUT/t2" "EXCLUDE:$exclude_sum" && ok "the shared .git/info/exclude is untouched during the run" \
   || bad ".git/info/exclude changed during the run"
@@ -316,8 +320,8 @@ have "$OUT/t2" "EXCLUDE:$exclude_sum" && ok "the shared .git/info/exclude is unt
   || bad "the agent could not commit in its worktree" "$(grep COMMIT_FAILED "$OUT/t2")"
 [ ! -e "$wt2/.claude" ] && ok "after the session the worktree has no .claude/ scaffold" \
   || bad "scaffold left in the worktree" "$(ls -A "$wt2/.claude" 2>&1)"
-[ ! -e "$wt2/DEVLOG.md" ] && ok "after the session the untouched DEVLOG.md is gone" \
-  || bad "unchanged DEVLOG.md left in the worktree"
+[ ! -e "$wt2/DEVLOG.md" ] && ok "after the session the worktree has no DEVLOG.md scaffold" \
+  || bad "a DEVLOG.md scaffold was left in the worktree"
 [ "$(cksum <"$exclude1")" = "$exclude_sum" ] && ! grep -q 'agent scaffold' "$exclude1" \
   && ok ".git/info/exclude is byte-identical afterwards (no scaffold block)" \
   || bad ".git/info/exclude was changed" "$(cat "$exclude1")"

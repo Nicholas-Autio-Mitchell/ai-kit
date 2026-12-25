@@ -99,13 +99,15 @@ commits stay local until you ask to publish. [Setup, time budgets and recovery](
 - **Gemini** uses Gemini 4 Neon with 1M context and Extra High effort in
   Cursor's Run Everything mode. Use `cursor-agent models` to see your account's
   choices and `AGENT_GEMINI_MODEL` to select one.
-- **Team:** architect, researcher, precision-coder, test-engineer, critic,
-  security-auditor and chronicler, installed as `.claude/agents/*.md` or
-  `.codex/agents/*.toml`, hidden from `git status`, and removed when the session
-  ends. Edit them in `agent.d/`, commit, then re-run `./install.sh`.
-- **Workflow:** the lead chooses the specialists a task needs. They use Ponytail
-  and return findings to the lead, who decides on corrections. The chronicler
-  keeps `DEVLOG.md` and commits milestones, unsigned unless `AGENT_NO_GPG_SIGN=0`.
+- **Team** (Codex only): architect, researcher, precision-coder, test-engineer,
+  critic, security-auditor and chronicler, installed as `.codex/agents/*.toml`,
+  hidden from `git status`, and removed when the session ends. Edit them in
+  `agent.d/`, commit, then re-run `./install.sh`. Claude runs without the team;
+  Ponytail still applies.
+- **Workflow** (Codex): the lead chooses the specialists a task needs. They use
+  Ponytail and return findings to the lead, who decides on corrections. The
+  chronicler keeps `DEVLOG.md` and commits milestones. Commits are unsigned
+  unless `AGENT_NO_GPG_SIGN=0`.
 - **direnv:** if direnv is installed and the repository's `.envrc` is allowed,
   each worktree gets it linked and allowed, and the agent runs under
   `direnv exec`. ai-kit never installs direnv.
