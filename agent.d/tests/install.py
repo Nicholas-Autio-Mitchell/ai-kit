@@ -220,6 +220,8 @@ esac
         self.assertEqual(len(list((support / "agents").glob("*.md"))), 7)
         self.assertEqual(len(list((support / "codex-agents").glob("*.toml"))), 7)
         self.assertTrue((support / "DEVLOG.template.md").is_file())
+        self.assertEqual((support / "ponytail/AGENTS.md").read_bytes(),
+                         (self.source / "agent.d/ponytail/AGENTS.md").read_bytes())
         self.assertEqual(list(self.prefix.rglob("README*")), [support / "orchestration/README.md"])
         process = self.successful(self.run_script(link, "--help"))
         self.assertIn("usage: kit ", process.stdout)

@@ -17,16 +17,18 @@ worktrees. Model access depends on the accounts signed in on this machine.
    Homebrew's coreutils `gnubin` directory supplies the unprefixed GNU
    commands, including `timeout`. Make these tools available on the
    noninteractive shell's `PATH`. [First Mate setup](https://github.com/kunchenguid/firstmate#quick-start)
-3. Install Ponytail's Claude and Codex plugins and its user-level Cursor
-   hooks. Keep the Ponytail checkout at
-   `${XDG_DATA_HOME:-~/.local/share}/ponytail`, or set `PONYTAIL_DIR` to its
-   absolute path. Its `AGENTS.md` supplies the common worker instructions,
-   including for Codex workers with lifecycle hooks disabled.
-   [Ponytail installation](https://github.com/DietrichGebert/ponytail/blob/main/INSTALL.md)
-4. Run `ai orchestrate doctor`. It prepares the private First Mate checkout and
+3. Run `ai orchestrate doctor`. It prepares the private First Mate checkout and
    checks tools, sign-in and model catalogues without starting a model turn.
    For projects with an `.envrc`, install direnv 2.33+ and allow the reviewed
    environment in the primary checkout so workers can load it.
+
+AI Kit bundles [Ponytail's worker instructions](https://github.com/DietrichGebert/ponytail/blob/c01848810e995f356b91dfcf5d1d24fa8c5dda67/AGENTS.md)
+in `agent.d/ponytail`. Workers receive them even when lifecycle hooks are disabled.
+If `${XDG_DATA_HOME:-~/.local/share}/ponytail/AGENTS.md` exists, AI Kit uses
+that copy instead. Set `PONYTAIL_DIR` to choose another checkout. An explicit
+path takes precedence and must contain `AGENTS.md`.
+[Ponytail's provider plugins and hooks](https://github.com/DietrichGebert/ponytail/blob/main/INSTALL.md)
+are optional and installed separately.
 
 ## Assign work
 

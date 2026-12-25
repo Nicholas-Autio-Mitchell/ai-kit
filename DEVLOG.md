@@ -12,6 +12,23 @@ Conventions:
 
 ---
 
+## 2026-12-25 - Bundle Ponytail instructions for fresh installs
+
+**What** - AI Kit ships Ponytail's `AGENTS.md` and MIT license from `DietrichGebert/ponytail` at `c018488`.
+`ai orchestrate` uses the bundled instructions when the default checkout lacks them.
+An explicit `PONYTAIL_DIR` still takes precedence and reports a missing file.
+
+**Why** - Fleet preparation stopped before launch on machines without a separate Ponytail checkout.
+Bundling the file in the existing payload avoids a startup download and keeps provider plugins optional.
+
+**How verified** - The installed CLI reproduced the failure before the fix.
+Source and temporary installs passed the pinned First Mate integration checks, including both briefs and checkout overrides.
+Repeated preparation kept one copy per brief, and an interactive launch reached a stub Cursor.
+Six board tests and 42 installer tests passed with one filesystem-specific skip.
+Miniconda's parallel runner miscounted the skip. The serial run and system Python's parallel run passed.
+
+**Follow-ups** - `doctor` reported other missing fleet tools. Live providers remain untested.
+
 ## 2026-12-25 - Close finished worker windows and show session history in Lavish
 
 **What** - The watcher closes tmux windows after `done`, `failed` or a confirmed timeout.

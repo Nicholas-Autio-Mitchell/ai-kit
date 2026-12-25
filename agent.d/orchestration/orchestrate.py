@@ -135,9 +135,12 @@ def prepare():
                 clone.chmod(0o700)
                 clone.rename(FLEET_HOME)
         check_home()
-        pony = Path(os.environ.get("PONYTAIL_DIR") or DATA / "ponytail") / "AGENTS.md"
+        pony_dir = os.environ.get("PONYTAIL_DIR")
+        pony = Path(pony_dir or DATA / "ponytail") / "AGENTS.md"
         if not pony.is_file():
-            raise ValueError(f"Ponytail instructions missing at {pony}. Set PONYTAIL_DIR to the installed Ponytail checkout.")
+            if pony_dir:
+                raise ValueError(f"Ponytail instructions missing at {pony}. Correct or unset PONYTAIL_DIR.")
+            pony = HERE.parent / "ponytail/AGENTS.md"
         common = pony.read_text().rstrip() + "\n"
         config = FLEET_HOME / "config"
         update_brief(config / "brief-include.md", common + "\n" + (HERE.parent / "firstmate-brief.md").read_text())
