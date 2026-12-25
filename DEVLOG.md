@@ -12,6 +12,24 @@ Conventions:
 
 ---
 
+## 2026-12-25 - Close finished worker windows and show session history in Lavish
+
+**What** - The watcher closes tmux windows after `done`, `failed` or a confirmed timeout.
+Blocked workers and those awaiting decisions stay open for steering.
+`ai orchestrate close LANE` provides manual cleanup.
+Lavish opens in explore mode and shows recent entries from `data/LANE/session.log`.
+
+**Why** - The log preserves the reason, last status and revision without leaving exited windows open.
+Cleanup checks the assignment under the lane lock so a queued close cannot interrupt a relaunch in the preserved worktree.
+
+**How verified** - The recorded offline run passed all 14 checks, including nine budget tests, four board tests and worker handoffs.
+An isolated tmux probe confirmed exact window targeting, duplicate suppression and reopening in the original directory.
+The install suite skipped one filesystem-specific test.
+
+**Follow-ups** - Retry manually if worker exit cannot be confirmed.
+Board readers can see close reasons and statuses, so keep secrets out of both.
+Interactive Lavish and live providers remain untested.
+
 ## 2026-12-25 - Show the shared board PIN at launch
 
 **What** - The lead and `ai orchestrate board` print the verified PIN on stderr beside the shared URL.

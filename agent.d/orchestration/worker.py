@@ -1,6 +1,7 @@
 """AI Kit's role-aware entry into First Mate's native, supervised worker lanes."""
 import argparse
 import contextlib
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import json
@@ -8,9 +9,13 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import subprocess
 import sys
 import tempfile
+
+from board import read_lane_file
+from budget import Budget
 
 HERE = Path(__file__).resolve().parent
 ROLE_DIR = HERE.parent / "agents"
@@ -137,6 +142,106 @@ def locked(path):
         yield json.loads(path.read_text()) if path.exists() else {}
 
 
+def lane_meta(home, lane):
+    path = home / "state" / (slug(lane) + ".meta")
+    if path.is_symlink():
+        fail("Refusing symlinked lane metadata.")
+    if not path.is_file():
+        return {}
+    meta = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+    if (meta.get("backend", "tmux") != "tmux" or meta.get("endpoint_task_id", lane) != lane
+            or meta.get("kind", "ship") not in ("ship", "scout")):
+        fail("Expected this lane's tmux endpoint.")
+    return meta
+
+
+def tmux_target(meta):
+    session, _, name = meta.get("window", "").partition(":")
+    if not session or not name or ":" in name:
+        return None
+    return session, name
+
+
+def window_exists(session, name):
+    result = subprocess.run(["tmux", "list-windows", "-t", "=" + session, "-F", "#{window_name}"],
+                            capture_output=True, text=True, timeout=5, env=dict(os.environ, LC_ALL="C"))
+    if result.returncode:
+        if ("can't find session:" in result.stderr or "no server running" in result.stderr
+                or re.search(r"error connecting to .* \((No such file or directory|Connection refused)\)", result.stderr)):
+            return False
+        fail("Cannot inspect tmux windows: " + result.stderr.strip())
+    return name in result.stdout.splitlines()
+
+
+def reopen(meta):
+    worktree = meta.get("worktree")
+    target = tmux_target(meta)
+    if target and worktree and Path(worktree).is_dir() and not window_exists(*target):
+        session, name = target
+        subprocess.run(["tmux", "new-window", "-d", "-t", "=" + session, "-n", name, "-c", worktree],
+                       check=True, timeout=5)
+
+
+def session_log(home, lane, record, meta, reason, present):
+    directory = home / "data" / lane
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if directory.is_symlink():
+        fail("Refusing symlinked lane directory.")
+    path = directory / "session.log"
+    status = read_lane_file(home / "state" / (lane + ".status"), lane, tail=True).splitlines()
+    last = status[-1][:1024] if status else "-"
+    identity = (f"lane={lane} role={record.get('role', '-')} assignment={record.get('assignment', '-')} "
+                f"window={meta.get('window', '-')} status={last}")
+    prior = read_lane_file(path, lane, tail=True).splitlines()
+    if not present and prior and prior[-1].endswith(" " + identity):
+        return
+    worktree = meta.get("worktree", "")
+    head = ""
+    if worktree:
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            head = subprocess.run(["git", "-C", worktree, "rev-parse", "--short", "HEAD"],
+                                  capture_output=True, text=True, timeout=5).stdout.strip()
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    line = (f"{stamp} reason={reason[:256]} worktree={worktree or '-'} branch={meta.get('branch', '-')} "
+            f"HEAD={head or '-'} {identity}")
+    fd = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            fail("Expected a private session log.")
+        os.fchmod(fd, 0o600)
+        print(" ".join(line.splitlines()), file=stream)
+
+
+def close(home, lane, reason):
+    if not (home / "state" / (slug(lane) + ".meta")).is_file():
+        return
+    with locked(state_path(home, lane)) as record:
+        meta = lane_meta(home, lane)
+        if not meta:
+            return
+        clock = Budget(home)
+        offset = os.environ.get("AI_KIT_CLOSE_OFFSET")
+        # A relaunch may have won the lane lock while this close was queued.
+        if offset is not None and not clock.close_pending(lane, reason, int(offset)):
+            return
+        target = tmux_target(meta)
+        present = target and window_exists(*target)
+        if present:
+            session, name = target
+            stopped = (offset is not None and reason == "timeout") or clock.stop(lane)
+            if window_exists(*target):
+                if not stopped:
+                    fail("First Mate could not confirm worker exit. Keeping the window open.")
+                result = subprocess.run(["tmux", "kill-window", "-t", f"={session}:={name}"],
+                                        capture_output=True, timeout=5)
+                if result.returncode and window_exists(*target):
+                    fail("Cannot close tmux window " + meta["window"])
+        if offset is None:
+            clock.manual_close(lane)
+        session_log(home, lane, record, meta, reason, present)
+
+
 def parse_command(command, args):
     if "--" not in args:
         fail("Use -- before native launch arguments or the steering message.")
@@ -182,7 +287,9 @@ def dispatch(home, req, argv, record, path):
         if record["kind"] == "scout" and req.role == "chronicler":
             fail("The chronicler needs the original writable ship lane.")
         call = (["fm-spawn.sh", req.lane, "--relaunch", *select] if unchanged
-                else ["fm-control.sh", req.lane, "relaunch", *select])
+                else ["fm-control.sh", req.lane, "relaunch", "--note",
+                      f"Continue as {req.role} in this worktree. Read {home}/data/{req.lane}/report.md for the handoff.",
+                      *select])
     else:
         if meta.exists():
             fail("Lane already exists. Use --relaunch to preserve its worktree.")
@@ -199,6 +306,8 @@ def dispatch(home, req, argv, record, path):
         call = ["fm-spawn.sh", req.lane, opts.project, *mode, *select]
     extra = ["--pass-id", req.correction] if req.correction else []
     budget("admit", req.root, req.lane, "--assignment", *extra)
+    if opts.relaunch:
+        reopen(lane_meta(home, req.lane))
     old = path.read_bytes() if path.exists() else None
     if req.correction:
         record["passes"].setdefault(req.correction, ["dispatch", assignment])
@@ -283,10 +392,17 @@ def main(argv):
               "with the reviewed paths or SHA, checks and outcomes, blockers, and demo instructions. "
               "Preserve earlier handoff evidence when the role changes.")
         return
-    if command not in ("dispatch", "steer"):
+    if command not in ("dispatch", "steer", "close"):
         fail("Unknown worker operation: " + command)
     if os.environ.get("FM_TASK_ID"):
-        fail("Only the orchestrator may assign specialists or correction passes.")
+        fail("Only the orchestrator may assign or close worker lanes.")
+    if command == "close":
+        parser = argparse.ArgumentParser(prog="ai orchestrate close")
+        parser.add_argument("lane", type=slug)
+        parser.add_argument("--reason", default="manual")
+        req = parser.parse_args(args)
+        close(home, req.lane, req.reason)
+        return
     req, tail = parse_command(command, args)
     path = state_path(home, req.lane)
     with locked(path) as record:
@@ -301,5 +417,5 @@ def main(argv):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, subprocess.SubprocessError) as error:
         sys.exit("AI Kit worker: " + str(error))

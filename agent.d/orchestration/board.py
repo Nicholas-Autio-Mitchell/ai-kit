@@ -75,6 +75,9 @@ def render(snapshot, data, status):
                               for n, part in enumerate(parts))
         receipt = ("<details><summary>Worker handoff</summary><pre>" + report_html + "</pre></details>"
                    if report else "")
+        log = read_lane_file(data / task / "session.log", task, tail=True) if task else ""
+        if log:
+            receipt += "<details><summary>Session log</summary><pre>" + esc(log) + "</pre></details>"
         return "<li><strong>" + esc(title) + "</strong>" + esc(detail) + link + receipt + "</li>"
 
     sections = []
@@ -141,7 +144,7 @@ def observe(root):
 
 def change_token(home):
     entries = []
-    for pattern in ("state/*.meta", "state/*.status", "data/backlog.md", "data/*/report.md"):
+    for pattern in ("state/*.meta", "state/*.status", "data/backlog.md", "data/*/report.md", "data/*/session.log"):
         for path in home.glob(pattern):
             try:
                 info = path.lstat()

@@ -40,6 +40,48 @@ if git -C "$scratch/worktree" -c "core.hooksPath=$FM_HOME/state/demo.git-hooks" 
 grep -Fq 'AI Kit delivery is local-only' "$scratch/push.log"
 if git --git-dir="$scratch/destination.git" show-ref --quiet; then exit 1; fi
 if "${tool[@]}" dispatch goal.2 demo critic -- --relaunch --harness codex --model fixture-model; then exit 1; fi
+# Reuse First Mate's window inventory and model a shell until launch.
+mv "$fakebin/tmux" "$fakebin/tmux-spawn"
+cat > "$fakebin/tmux" <<'SH'
+#!/bin/sh
+echo "$*" >> "$FM_HOME/tmux.log"
+case "$*" in
+  *'#{pane_current_command}'*)
+    if [ -s "$FM_FAKE_LAUNCH_LOG" ]; then echo codex; else echo bash; fi
+    exit 0 ;;
+esac
+exec "$(dirname "$0")/tmux-spawn" "$@"
+SH
+chmod +x "$fakebin/tmux"
+export FM_CONTROL_LAUNCH_WAIT=3
+: > "$FM_FAKE_LAUNCH_LOG"
+echo "keep this edit" > "$scratch/worktree/uncommitted"
+echo "done [at=123]: tested" >> "$FM_HOME/state/demo.status"
+log="$FM_HOME/data/demo/session.log"
+"${tool[@]}" close missing
+if "${tool[@]}" close ../demo 2>/dev/null; then exit 1; fi
+AI_KIT_CLOSE_OFFSET=0 "${tool[@]}" close demo --reason failed
+[ ! -e "$log" ]
+AI_ORCHESTRATE_HOME="$FM_HOME" python3 "$support/orchestration/orchestrate.py" close demo --reason $'review\nready'
+"${tool[@]}" close demo
+[ "$(wc -l < "$log")" -eq 1 ]
+[ "$(grep -Fxc 'kill-window -t =firstmate:=fm-demo' "$FM_HOME/tmux.log")" -eq 1 ]
+[ ! -s "$fakebin/.spawn-window" ]
+grep -Eq '^[0-9-]+T[0-9:]+Z reason=review ready ' "$log"
+grep -Fq "worktree=$scratch/worktree branch=fm/demo HEAD=$(git -C "$scratch/worktree" rev-parse --short HEAD)" "$log"
+grep -Fq 'lane=demo role=precision-coder assignment=1/precision-coder window=firstmate:fm-demo status=done [at=123]: tested' "$log"
+python3 -c 'import os,sys; assert os.stat(sys.argv[1]).st_mode & 0o777 == 0o600' "$log"
+for role in precision-coder chronicler; do
+  "${tool[@]}" dispatch goal.1 demo "$role" -- --relaunch --harness codex --model fixture-model
+  grep -Fxq fm-demo "$fakebin/.spawn-window"
+  grep -Fxq 'keep this edit' "$scratch/worktree/uncommitted"
+  : > "$FM_FAKE_LAUNCH_LOG"
+  "${tool[@]}" close demo --reason 'done'
+done
+[ "$(grep -Fxc "new-window -d -t =firstmate -n fm-demo -c $scratch/worktree" "$FM_HOME/tmux.log")" -eq 2 ]
+grep -Fq 'Continue as chronicler' "$FM_HOME/data/demo/launch-brief.md"
+[ "$(wc -l < "$log")" -eq 3 ]
+grep -Fq 'assignment=1/chronicler' "$log"
 if command -v direnv >/dev/null && direnv version 2.33; then
   printf 'export AI_KIT_TEST_RECEIPT=leased\n' > "$scratch/original/.envrc"
   direnv allow "$scratch/original"

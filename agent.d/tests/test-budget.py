@@ -9,6 +9,7 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 helper = Path(__file__).resolve().parents[1] / "orchestration/budget.py"
 spec = importlib.util.spec_from_file_location("budget", helper)
@@ -21,6 +22,8 @@ class Budgets(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.home = Path(temp.name)
+        (self.home / ".git").mkdir()
+        (self.home / ".git/ai-kit-fleet").touch()
         self.budget = module.Budget(self.home)
         self.addCleanup(self.budget.db.close)
         self.env = dict(os.environ, FM_HOME=str(self.home))
@@ -162,6 +165,35 @@ class Budgets(unittest.TestCase):
         b.close_check("task", "builder", "build: slow", 160, 39, 139)
         self.assertEqual(b.tick(140), [("task", "builder")])
 
+    def test_watch_closes_only_terminal_handoffs_and_waits_for_logs(self):
+        b = self.budget
+        tools = self.home / "bin"
+        tools.mkdir()
+        control = tools / "fm-control.sh"
+        control.write_text('#!/bin/sh\n[ "$2" = exit ] && touch "$1.exited"\n')
+        control.chmod(0o700)
+        tmux = tools / "tmux"
+        tmux.write_text('#!/bin/sh\ncase "$1" in\n'
+                        'list-windows) printf "fm-done\\nfm-failed\\nfm-blocked\\nfm-needs-decision\\n" ;;\n'
+                        'kill-window) test -f "${3#=test:=fm-}.exited" && echo "$3" >> killed ;;\n'
+                        '*) exit 1 ;;\nesac\n')
+        tmux.chmod(0o700)
+        for verb in ("done", "failed", "blocked", "needs-decision"):
+            b.admit("feature", verb, None, time.time(), assignment=True)
+            (b.state / (verb + ".meta")).write_text(f"kind=ship\nwindow=test:fm-{verb}\n")
+            (b.state / (verb + ".status")).write_text(verb + ": handoff\n")
+            (b.state / (verb + ".turn-ended")).touch()
+        with patch.object(module, "POLL_SECONDS", 0.02), patch.dict(os.environ, PATH=str(tools) + os.pathsep + os.environ["PATH"]):
+            b.watch(os.open(os.devnull, os.O_RDONLY))
+        self.assertCountEqual((self.home / "killed").read_text().splitlines(), ["=test:=fm-done", "=test:=fm-failed"])
+        for lane in b.status("feature")[0]["lanes"]:
+            self.assertEqual(lane["state"], "idle")
+            log = self.home / "data" / lane["id"] / "session.log"
+            if lane["id"] in ("done", "failed"):
+                self.assertIn("reason=" + lane["id"], log.read_text())
+            else:
+                self.assertFalse(log.exists())
+
     def test_detached_watch_stops_worker_and_retries_unconfirmed_exit(self):
         b = self.budget
         (self.home / "bin").mkdir()
@@ -176,13 +208,14 @@ class Budgets(unittest.TestCase):
             subprocess.run([sys.executable, str(helper), "ensure-watch"], env=self.env, check=True)
         end = time.monotonic() + 20
         while time.monotonic() < end:
-            if b.status("feature")[0]["lanes"][0]["state"] == "stopped":
+            if not b.active():
                 break
             time.sleep(0.1)
         self.assertEqual(b.status("feature")[0]["lanes"][0]["state"], "stopped")
         self.assertTrue((self.home / "confirmed").is_file())
         self.assertIn("worker stopped", (b.state / "worker.status").read_text())
         self.assertTrue((b.state / "worker.meta").exists())
+        self.assertIn("reason=timeout", (self.home / "data/worker/session.log").read_text())
 
 
 if __name__ == "__main__":

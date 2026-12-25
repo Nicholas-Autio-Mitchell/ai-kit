@@ -37,6 +37,25 @@ class FleetOverview(unittest.TestCase):
             self.assertEqual(board.read_report(data, "tools-fix"), "")
             self.assertEqual(board.read_report(data, "../other"), "")
 
+    def test_session_tail_is_literal_and_refreshes_in_explore_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            data = home / "data"
+            log = data / "demo" / "session.log"
+            log.parent.mkdir(parents=True)
+            view = dict(snapshot(), landed=[dict(id="demo", what="Ready")])
+            before = board.change_token(home)
+            log.write_text("old session" + " " * 16384 + "<script>closed & done</script>")
+            self.assertNotEqual(before, board.change_token(home))
+            page = board.render(view, data, "Snapshot")
+            self.assertIn('<html lang="en" data-lavish-annotate="off">', page)
+            self.assertIn("<details><summary>Session log</summary><pre>", page)
+            self.assertIn("&lt;script&gt;closed &amp; done&lt;/script&gt;", page)
+            self.assertNotIn("old session", page)
+            log.unlink()
+            log.symlink_to(Path(__file__))
+            self.assertNotIn("Session log", board.render(view, data, "Snapshot"))
+
     def test_worker_signoff_overrides_unverified_tui_until_new_activity(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder)

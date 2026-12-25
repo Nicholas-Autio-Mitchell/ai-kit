@@ -46,8 +46,14 @@ the same name. Workers begin from the project's committed base. The chronicler
 can take over the writer's worktree to record tests and commit. Landing a branch
 and publishing its commits each require your direction.
 
-The board shows decisions, completed work, active tasks and the time of its
-last observation. After a restart, `ai orchestrate` reopens the fleet and
+The Lavish board opens in explore mode and shows decisions, results, active tasks and the last observation time.
+Worker windows close automatically after completion, failure or a confirmed timeout.
+Workers awaiting a decision or reporting a blocker stay open for steering.
+Use `ai orchestrate close LANE [--reason TEXT]` to stop a worker and close its window manually.
+The board shows recent entries from `data/LANE/session.log` under **Session log**, including the last status, worktree and revision.
+The branch and worktree remain available for the next role.
+
+After a restart, `ai orchestrate` reopens the fleet and
 `ai orchestrate --continue` also resumes Cursor's latest conversation.
 Each lead launch runs the installed `claude`, `codex` and `cursor-agent` updaters in parallel with a read-only check of First Mate's upstream HEAD.
 If the upstream revision differs from the pin or the check fails, the lead warns and continues with the pinned checkout.

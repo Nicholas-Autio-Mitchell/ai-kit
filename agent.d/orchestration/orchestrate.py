@@ -34,6 +34,9 @@ ai orchestrate allow-check TASK --kind {build,test} --name NAME --minutes N
 ai orchestrate check TASK --kind {build,test} --name NAME --minutes N [--lane LANE] -- COMMAND ...
 ai orchestrate dispatch TASK LANE ROLE [--pass PASS] -- FIRST_MATE_SPAWN_ARGUMENTS ...
 ai orchestrate steer TASK LANE --pass PASS -- MESSAGE ...
+ai orchestrate close LANE [--reason TEXT]
+
+Finished and timed-out worker windows close automatically. See Session log on the board.
 
 Start in your development folder or checkout. The lead can read that workspace.
 Enroll only repositories where you want workers to run. Commits stay local.
@@ -276,14 +279,14 @@ def main(args):
     # A caller can have a different First Mate home active. Keep every task and project lookup inside this fleet.
     for key in ("FM_STATE_OVERRIDE", "FM_DATA_OVERRIDE", "FM_CONFIG_OVERRIDE", "FM_PROJECTS_OVERRIDE"):
         os.environ.pop(key, None)
-    if action in ("status", "check", "allow-check", "goal", "dispatch", "steer", "board"):
+    if action in ("status", "check", "allow-check", "goal", "dispatch", "steer", "close", "board"):
         if args[:2] == ["board", "share"] and not FLEET_HOME.exists():
             prepare()
         else:
             check_home()
         if action == "board":
             board_command(args[1:])
-        elif action in ("dispatch", "steer"):
+        elif action in ("dispatch", "steer", "close"):
             helper("worker", action, *args[1:])
         else:
             helper("budget", *args)

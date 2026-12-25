@@ -56,8 +56,11 @@ class Budget:
         """)
 
         with self.transaction():
-            if "status_offset" not in {r["name"] for r in self.db.execute("PRAGMA table_info(lanes)")}:
+            columns = {r["name"] for r in self.db.execute("PRAGMA table_info(lanes)")}
+            if "status_offset" not in columns:
                 self.db.execute("ALTER TABLE lanes ADD COLUMN status_offset INTEGER DEFAULT 0")
+            if "close_reason" not in columns:
+                self.db.execute("ALTER TABLE lanes ADD COLUMN close_reason TEXT")
 
     @contextmanager
     def transaction(self):
@@ -113,7 +116,7 @@ class Budget:
                 self.db.execute("INSERT INTO lanes(id,task,state,launcher) VALUES(?,?,'active',?)",
                                 (lane, task, os.getppid()))
             elif old["state"] != "active" and left > 0 and (assignment or old["state"] != "idle"):
-                self.db.execute("UPDATE lanes SET state='active', seen=0, launcher=? WHERE id=?",
+                self.db.execute("UPDATE lanes SET state='active', seen=0, launcher=?,close_reason=NULL WHERE id=?",
                                 (os.getppid(), lane))
             if assignment and left > 0:
                 if old and old["check_name"] and old["check_until"] > now:
@@ -234,7 +237,7 @@ class Budget:
         try:
             stamp = ended.stat()
             if stamp.st_mtime_ns >= stat.st_mtime_ns:
-                return stamp.st_mtime
+                return stamp.st_mtime, verbs[-1]
         except FileNotFoundError:
             pass
         # Cursor uses its bound conversation transcript. First Mate owns the reader
@@ -245,7 +248,9 @@ class Budget:
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3)
         except (OSError, subprocess.TimeoutExpired):
             return None
-        return stat.st_mtime if verdict.returncode == 0 and verdict.stdout.startswith(b"idle ") else None
+        if verdict.returncode == 0 and verdict.stdout.startswith(b"idle "):
+            return stat.st_mtime, verbs[-1]
+        return None
 
     def settle(self, task=None):
         query = "SELECT * FROM lanes WHERE state='active'"
@@ -254,14 +259,16 @@ class Budget:
         for lane in lanes:
             handoff = self.handoff_time(lane)
             if handoff is not None:
-                events.append((handoff, lane["task"], lane["id"], lane["status_offset"]))
+                events.append((*handoff, lane["task"], lane["id"], lane["status_offset"]))
         # Do native probes outside the write transaction; honor only the same assignment.
         with self.transaction():
-            for stamp, root, name, offset in sorted(events):
+            for stamp, verb, root, name, offset in sorted(events):
                 row = self.db.execute("SELECT state,status_offset FROM lanes WHERE id=?", (name,)).fetchone()
                 if row and row["state"] == "active" and row["status_offset"] == offset:
                     self.account(root, stamp)
-                    self.db.execute("UPDATE lanes SET state='idle',check_name=NULL,check_until=0 WHERE id=?", (name,))
+                    reason = verb if verb in ("done", "failed") else None
+                    self.db.execute("""UPDATE lanes SET state='idle',check_name=NULL,check_until=0,
+                                       close_reason=? WHERE id=?""", (reason, name))
 
     def tick(self, now):
         self.settle()
@@ -319,7 +326,28 @@ class Budget:
             last = path.read_text(errors="replace").splitlines() if path.is_file() else []
             if not last or not re.match(r"^(done|failed)(?: \[|:)", last[-1]):
                 self.note(path, task, "time budget exhausted; worker stopped, worktree preserved")
-            self.db.execute("UPDATE lanes SET state='stopped' WHERE id=?", (lane,))
+            self.db.execute("UPDATE lanes SET state='stopped',close_reason='timeout' WHERE id=?", (lane,))
+
+    def close_worker(self, lane, reason, offset):
+        env = dict(os.environ, FM_HOME=str(self.home), AI_KIT_CLOSE_OFFSET=str(offset))
+        env.pop("FM_TASK_ID", None)
+        try:
+            subprocess.run([sys.executable, str(Path(__file__).with_name("worker.py")),
+                            "close", lane, "--reason", reason], cwd=self.home, env=env,
+                           stdin=subprocess.DEVNULL, check=True, timeout=130)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f"AI Kit: could not close {lane}: {error}", file=sys.stderr, flush=True)
+
+    def close_pending(self, lane, reason, offset):
+        return self.db.execute("SELECT 1 FROM lanes WHERE id=? AND close_reason=? AND status_offset=?",
+                               (lane, reason, offset)).fetchone() is not None
+
+    def manual_close(self, lane):
+        with self.transaction():
+            row = self.db.execute("SELECT task FROM lanes WHERE id=? AND state='active'", (lane,)).fetchone()
+            if row:
+                self.account(row["task"], time.time())
+                self.db.execute("UPDATE lanes SET state='idle',check_name=NULL,check_until=0 WHERE id=?", (lane,))
 
     @staticmethod
     def note(path, task, message):
@@ -331,7 +359,8 @@ class Budget:
             print(f"blocked [at={int(time.time())}]: {detail}", file=f)
 
     def active(self):
-        return self.db.execute("SELECT 1 FROM lanes WHERE state IN ('active','stopping') LIMIT 1").fetchone()
+        return self.db.execute("""SELECT 1 FROM lanes WHERE state IN ('active','stopping')
+                                  OR close_reason IS NOT NULL LIMIT 1""").fetchone()
 
     def ensure(self):
         with self.transaction():
@@ -349,6 +378,7 @@ class Budget:
 
     def watch(self, fd):
         pending = {}
+        closing = {}
         # A slow CLI exit must never hold up another worker's deadline.
         with ThreadPoolExecutor() as pool:
             while True:
@@ -359,8 +389,17 @@ class Budget:
                 for key in self.tick(time.time()):
                     if key not in pending:
                         pending[key] = pool.submit(self.stop, key[1])
+                for key, future in list(closing.items()):
+                    if future.done():
+                        future.result()
+                        self.db.execute("""UPDATE lanes SET close_reason=NULL
+                                           WHERE id=? AND close_reason=? AND status_offset=?""", key)
+                        del closing[key]
+                for key in self.db.execute("SELECT id,close_reason,status_offset FROM lanes WHERE close_reason IS NOT NULL"):
+                    if key not in closing:
+                        closing[key] = pool.submit(self.close_worker, *key)
                 with self.transaction():
-                    if not self.active() and not pending:
+                    if not self.active() and not pending and not closing:
                         # Release before the next admission commits, closing the idle-exit race.
                         os.close(fd)
                         return
