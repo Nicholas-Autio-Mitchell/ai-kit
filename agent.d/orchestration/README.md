@@ -49,9 +49,9 @@ and publishing its commits each require your direction.
 The board shows decisions, completed work, active tasks and the time of its
 last observation. After a restart, `ai orchestrate` reopens the fleet and
 `ai orchestrate --continue` also resumes Cursor's latest conversation.
-Like an `ai` launch, each lead launch first runs the installed `claude`,
-`codex` and `cursor-agent` updaters; set `AGENT_UPDATE=0` to skip them while
-Codex workers are running, because an applied Codex update can interrupt them.
+Each lead launch runs the installed `claude`, `codex` and `cursor-agent` updaters in parallel with a read-only check of First Mate's upstream HEAD.
+If the upstream revision differs from the pin or the check fails, the lead warns and continues with the pinned checkout.
+Set `AGENT_UPDATE=0` to skip both the updates and the check while Codex workers are running, because an applied Codex update can interrupt them.
 
 ## Open the board from another machine
 
@@ -62,6 +62,11 @@ address from a browser on the same network or VPN. Both modes require the
 PIN to read the overview. Plain HTTP sends the PIN, session cookie and
 board contents unencrypted. The shared overview keeps refreshing after the
 lead exits.
+
+When sharing is enabled, `ai orchestrate` and `ai orchestrate board` show the saved PIN on a separate line on stderr.
+The board command keeps stdout URL-only.
+Treat terminal output and captured stderr as private.
+If the fleet has only a verifier, run `ai orchestrate board pin` to save a PIN for display.
 
 For a dedicated HTTP listener, run `ai orchestrate board share --http --address SERVER_IP --port 8080`
 with the server's LAN IP. Allow inbound TCP on the chosen port from the
@@ -82,9 +87,9 @@ HTTPS sharing uses OpenSSL to generate a private per-server certificate. On the
 first visit, compare the SHA-256 fingerprint printed by `board share` with
 the certificate in your browser. For a certificate already trusted by your client, pass
 `--cert FILE --key FILE` to `board share`. The certificate must cover the IP
-you share. The PIN verifier and generated key stay in the fleet's private
-`config/ai-kit-board-access/` directory. After a server reboot, run
-`ai orchestrate board` or launch the lead to start sharing again.
+you share.
+The fleet's private `config/ai-kit-board-access/` directory holds the generated key, the PIN verifier (`pin.json`) and a plaintext copy (`pin`, mode `0600`).
+After a server reboot, run `ai orchestrate board` or launch the lead to start sharing again.
 
 ## Grant more time
 

@@ -442,9 +442,35 @@ class LauncherTests(unittest.TestCase):
             "AGENT_UPDATE": "1", "AI_TEST_UPDATES": str(log), "AGENT_NO_AGENTS": "1"})
         self.assertEqual(process.returncode, 0, process.stderr)
         self.assertIn("updates:       claude, codex, cursor-agent (AGENT_UPDATE=0 skips)\n", process.stderr)
+        self.assertNotIn("FirstMate", process.stderr)
         # The agent saw every update finished, and none ran after it.
         self.assertEqual(sorted((record["updates"] or "").splitlines()), ["claude", "codex", "cursor-agent"])
         self.assertEqual(log.read_text(), record["updates"])
+
+    def test_firstmate_check_is_read_only_and_nonfatal(self):
+        upstream = self.root / "first mate.git"
+        empty = self.root / "empty.git"
+        self.git("init", "--bare", "-q", str(empty))
+        self.git("clone", "--bare", "-q", str(self.repo), str(upstream))
+        trace = self.root / "git.trace"
+
+        def check(revision, source=upstream, enabled="1"):
+            result = subprocess.run(
+                ["bash", str(SUPPORT / "update-clis.sh"), "--firstmate", revision, str(source)],
+                env=dict(self.env, AGENT_UPDATE=enabled, GIT_ALLOW_PROTOCOL="file", GIT_TRACE=str(trace)),
+                capture_output=True, text=True, timeout=10, check=True)
+            self.assertEqual(result.stdout, "")
+            return result.stderr
+
+        self.assertEqual(check(self.initial_head, enabled="0"), "")
+        self.assertFalse(trace.exists())
+        self.assertIn("WARN: FirstMate version check failed (no valid HEAD)", check(self.initial_head, empty))
+        self.assertIn("WARN: FirstMate version check failed (exit", check(self.initial_head, self.root / "missing"))
+        self.assertNotIn("WARN:", check(self.initial_head.upper()))
+        warning = check("0" * 40)
+        self.assertIn(f"WARN: FirstMate update available (pinned 0000000, upstream {self.initial_head[:7]}); "
+                      "not auto-updated.", warning)
+        self.assertEqual(self.git("rev-parse", "HEAD", cwd=upstream).strip(), self.initial_head)
 
     def test_a_failed_update_warns_and_the_installed_cli_still_launches(self):
         tmp = self.root / "tmp"

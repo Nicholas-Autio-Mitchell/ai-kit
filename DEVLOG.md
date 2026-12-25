@@ -12,6 +12,30 @@ Conventions:
 
 ---
 
+## 2026-12-25 - Show the shared board PIN at launch
+
+**What** - The lead and `ai orchestrate board` print the verified PIN on stderr beside the shared URL.
+The board command keeps stdout URL-only.
+
+**Why** - The login verifier cannot recover the PIN.
+Saving a separate mode-`0600` plaintext copy lets the launcher display it only when it matches the verifier.
+
+**How verified** - The offline run passed six board server and three network tests covering permissions, missing or stale PINs, symlinks and output streams.
+
+**Follow-ups** - Protect captured stderr and run `ai orchestrate board pin` on verifier-only fleets to enable display.
+
+## 2026-12-25 - Check First Mate at lead startup
+
+**What** - The lead checks upstream HEAD alongside CLI updates and warns on a different revision or a failed lookup.
+`AGENT_UPDATE=0` skips both.
+
+**Why** - A read-only lookup flags possible upgrades while keeping the fleet on its tested revision and plain `ai` launches unchanged.
+
+**How verified** - The offline run passed 40 launch tests and four updater probes using local Git repositories and fake tools.
+
+**Follow-ups** - The comparison checks commit identity only.
+The lookup has no time limit without GNU `timeout`, and Bash 3.2 and macOS remain untested locally.
+
 ## 2026-12-25 — Update claude, codex and cursor-agent before each launch
 
 **What** — New `agent.d/update-clis.sh` runs the own `update` of each

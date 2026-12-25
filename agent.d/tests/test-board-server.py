@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "orchestration"))
 import board_server as board
+import orchestrate
 
 
 def new_pin():
@@ -98,9 +99,10 @@ class BoardAccessTests(unittest.TestCase):
                 self.page.write_text("second snapshot")
                 self.assertEqual(request("GET", **auth)[2], b"second snapshot")
                 self.assertEqual(request("GET", path=board.ROUTE+"../config/pin.json", **auth)[0], 404)
-                self.page.unlink()
-                self.page.symlink_to(self.home / "config/ai-kit-board-access/pin.json")
-                self.assertEqual(request("GET", **auth)[0], 503)
+                for name in ("pin.json", "pin"):
+                    self.page.unlink()
+                    self.page.symlink_to(self.home / "config/ai-kit-board-access" / name)
+                    self.assertEqual(request("GET", **auth)[0], 503)
                 self.rotate(new_pin())
                 self.assertEqual(request("GET", **auth)[0], 401)
             finally:
@@ -121,8 +123,12 @@ class BoardAccessTests(unittest.TestCase):
         with patch.object(board.time, "monotonic", return_value=board.time.monotonic()+board.GUESS_WINDOW+board.SESSION_SECONDS+2):
             self.assertFalse(access.verify_session(token))
 
-    def test_verifier_is_private_and_invalid_pin_preserves_it(self):
+    def test_pin_and_verifier_are_private_and_invalid_input_preserves_both(self):
         path = self.home / "config/ai-kit-board-access/pin.json"
+        plaintext = path.with_name("pin")
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(plaintext.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(plaintext.read_text(), self.pin)
         saved = json.loads(path.read_text())
         self.assertEqual(set(saved), {"salt", "verifier"})
         self.assertEqual(len(bytes.fromhex(saved["verifier"])), 32)
@@ -130,8 +136,53 @@ class BoardAccessTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.rotate("invalid")
         self.assertEqual(saved, json.loads(path.read_text()))
+        self.assertEqual(board.read_pin(self.home), self.pin)
         with self.assertRaises(ValueError):
             board.create_server(self.home, "0.0.0.0", 0, "0.0.0.0")
+
+    def test_read_pin_requires_a_matching_verifier(self):
+        path = self.home / "config/ai-kit-board-access/pin"
+        path.rename(path.with_name("backup"))
+        self.assertIsNone(board.read_pin(self.home))
+        self.assertEqual(board.Access(self.home).login(self.pin)[0], 303)
+        path.symlink_to("backup")
+        self.assertIsNone(board.read_pin(self.home))
+        path.unlink()
+        for value in ("0000", "invalid", self.pin + "\nextra"):
+            path.write_text(value)
+            self.assertIsNone(board.read_pin(self.home))
+        path.write_text(self.pin)
+        path.with_name("pin.json").write_text("{}")
+        self.assertIsNone(board.read_pin(self.home))
+        path.with_name("pin.json").unlink()
+        self.assertIsNone(board.read_pin(self.home))
+
+    def test_shared_board_pin_on_stderr_only(self):
+        url = "https://127.0.0.1:4389/ai-kit/board/"
+        (self.home / "state").mkdir()
+        with patch.object(orchestrate, "FLEET_HOME", self.home), patch.object(orchestrate, "helper") as helper, \
+                patch("shutil.which", return_value="cursor-agent"), patch("subprocess.Popen"), \
+                patch("subprocess.call", return_value=0) as call, patch("sys.stdin.isatty", return_value=True):
+            helper.return_value.stdout = url + "\n"
+            for value in (self.pin, "not saved (run 'ai orchestrate board pin' to set one)"):
+                with patch("sys.stdout", io.StringIO()) as out, patch("sys.stderr", io.StringIO()) as err, \
+                        patch("sys.stdout.isatty", return_value=True):
+                    orchestrate.board_command([])
+                    self.assertEqual(out.getvalue(), url + "\n")
+                    self.assertEqual(err.getvalue(), f"Board PIN: {value}\n")
+                    self.assertEqual(orchestrate.launch([]), 0)
+                    self.assertTrue(err.getvalue().endswith(f"Board: {url}\nBoard PIN: {value}\n"))
+                    self.assertEqual(out.getvalue(), url + "\n")
+                if value == self.pin:
+                    (self.home / "config/ai-kit-board-access/pin").unlink()
+            helper.return_value.stdout = ""
+            with patch("sys.stderr", io.StringIO()) as err, patch("sys.stdout.isatty", return_value=True):
+                orchestrate.board_command([])
+                self.assertEqual(orchestrate.launch([]), 0)
+                self.assertIn("Board: ai orchestrate board local", err.getvalue())
+                self.assertNotIn("Board PIN:", err.getvalue())
+            self.assertEqual(call.call_args_list[0].args[0][-3:],
+                             ["--firstmate", orchestrate.REVISION, orchestrate.UPSTREAM])
 
 
 if __name__ == "__main__":

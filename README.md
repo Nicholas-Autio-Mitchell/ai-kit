@@ -80,7 +80,7 @@ ai orchestrate doctor       # check fleet dependencies, sign-ins and model acces
 cd ~/dev
 ai orchestrate              # talk to the lead
 ai orchestrate board share  # share the PIN-protected board (use --http for plain HTTP)
-ai orchestrate board        # show the shared URL, or open the local Lavish board
+ai orchestrate board        # show the shared URL and PIN, or open the local Lavish board
 ```
 
 First Mate supervises workers using Cursor, Codex and Claude. Each task gets 30
@@ -114,9 +114,11 @@ commits stay local until you ask to publish. [Setup, time budgets and recovery](
 - **Updates:** agent launches and the `ai orchestrate` lead launch first run
   each installed CLI's own updater (`claude update`, `codex update`,
   `cursor-agent update`) in parallel. A failure, or the 5-minute timeout where
-  GNU `timeout` exists, warns and the installed version launches;
-  `AGENT_UPDATE=0` skips the updates. Ctrl-C stops the launch; updates already
-  started finish in the background. Per `codex update --help`, an applied Codex
+  GNU `timeout` exists, warns and the installed version launches.
+  The lead also checks for First Mate updates and warns without installing them.
+  `AGENT_UPDATE=0` skips the updates and the check.
+  Ctrl-C stops the launch and lets updates already in progress finish in the background.
+  Per `codex update --help`, an applied Codex
   update can restart Codex's managed background server and interrupt active or
   queued work, so use `AGENT_UPDATE=0` while other Codex sessions or fleet
   workers are running.

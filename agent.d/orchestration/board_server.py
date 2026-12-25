@@ -25,6 +25,8 @@ import threading
 import time
 from urllib.parse import parse_qs
 
+from board import write_atomic
+
 
 ROUTE = "/ai-kit/board/"
 SESSION_SECONDS = 3600
@@ -62,9 +64,21 @@ def set_pin(home):
     directory = access_dir(home)
     salt = secrets.token_bytes(16)
     verifier = hashlib.pbkdf2_hmac("sha256", pin.encode(), salt, 600000)
-    with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as stream:
-        json.dump({"salt": salt.hex(), "verifier": verifier.hex()}, stream)
-    os.replace(stream.name, directory / "pin.json")
+    write_atomic(directory / "pin", pin)
+    write_atomic(directory / "pin.json", json.dumps({"salt": salt.hex(), "verifier": verifier.hex()}))
+
+
+def read_pin(home):
+    try:
+        path = home / "config/ai-kit-board-access/pin"
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                return None
+            pin = stream.read(33).decode("ascii")
+        return pin if PIN_FORMAT.fullmatch(pin) and Access(home).matches_pin(pin) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 class Access:
@@ -94,6 +108,11 @@ class Access:
             self.refresh()
             return self.sessions.get(token, 0) > time.monotonic()
 
+    def matches_pin(self, pin):
+        return PIN_FORMAT.fullmatch(pin) is not None and hmac.compare_digest(
+            self.verifier, hashlib.pbkdf2_hmac("sha256", pin.encode(), self.salt, 600000)
+        )
+
     def login(self, pin):
         with self.lock:
             self.refresh()
@@ -102,9 +121,7 @@ class Access:
                 self.failures.popleft()
             if len(self.failures) >= MAX_FAILURES:
                 return 429, None
-            if not PIN_FORMAT.fullmatch(pin) or not hmac.compare_digest(
-                self.verifier, hashlib.pbkdf2_hmac("sha256", pin.encode(), self.salt, 600000)
-            ):
+            if not self.matches_pin(pin):
                 self.failures.append(now)
                 return 403, None
             self.sessions = {t: expiry for t, expiry in self.sessions.items() if expiry > now}

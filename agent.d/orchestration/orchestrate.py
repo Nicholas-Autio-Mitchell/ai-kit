@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+import board_server
+
 HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share"))
 inherited_fleet = Path(os.environ["FM_HOME"]) if os.environ.get("FM_HOME") else None
@@ -50,6 +52,11 @@ def shared_board():
     return helper("board_network", "ensure", stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
+def show_board_pin():
+    pin = board_server.read_pin(FLEET_HOME) or "not saved (run 'ai orchestrate board pin' to set one)"
+    print(f"Board PIN: {pin}", file=sys.stderr, flush=True)
+
+
 def board_command(args):
     if args[:1] in (["share"], ["pin"], ["unshare"]):
         helper("board_network", *args)
@@ -58,7 +65,8 @@ def board_command(args):
     elif not args:
         url = shared_board()
         if url:
-            print(url)
+            print(url, flush=True)
+            show_board_pin()
         else:
             helper("board", "open")
     else:
@@ -234,7 +242,7 @@ def launch(args):
     if args:
         cli += ["--", " ".join(args)]
     with lock(FLEET_HOME / "state/ai-kit-lead.lock", exclusive_session=True):
-        subprocess.call(["bash", str(HERE.parent / "update-clis.sh")])  # never fatal; AGENT_UPDATE=0 skips it
+        subprocess.call(["bash", str(HERE.parent / "update-clis.sh"), "--firstmate", REVISION, UPSTREAM])
         helper("budget", "ensure-watch")
         try:
             board_url = shared_board()
@@ -247,6 +255,8 @@ def launch(args):
                                          cwd=FLEET_HOME, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
         try:
             print(f"Lead · {context}\nBoard: {board_url or 'ai orchestrate board local'}", file=sys.stderr, flush=True)
+            if board_url:
+                show_board_pin()
             return subprocess.call(cli, cwd=FLEET_HOME)
         finally:
             companion.terminate()
