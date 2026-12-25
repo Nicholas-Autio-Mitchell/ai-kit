@@ -1,9 +1,9 @@
 # Running the AI Kit fleet
 
-`ai orchestrate` opens an interactive Cursor session with Gemini 4 Carbon,
-1M context, High reasoning effort and full-auto shell access. Carbon chooses
-from your seven specialist roles and dispatches each assignment through Cursor,
-Claude or Codex. First Mate supervises their tmux sessions and Treehouse
+`ai orchestrate` opens an interactive Cursor session with Gemini 4 Neon,
+1M context, Extra High reasoning effort and full-auto shell access. The lead
+chooses from your seven specialist roles and dispatches each assignment through
+Cursor, Claude or Codex. First Mate supervises their tmux sessions and Treehouse
 worktrees. Model access depends on the accounts signed in on this machine.
 
 ## Set up a machine
@@ -31,7 +31,7 @@ worktrees. Model access depends on the accounts signed in on this machine.
 ## Assign work
 
 Start from a single checkout or the directory containing several repositories.
-Carbon can read across the launch directory. Ask it to make changes in a named
+The lead can read across the launch directory. Ask it to make changes in a named
 repository, or enroll that repository yourself.
 
 ```bash
@@ -87,7 +87,7 @@ you share. The PIN verifier and generated key stay in the fleet's private
 
 An original task gets 30 minutes of active work and up to three correction
 passes, shared by every specialist and repository working on that task.
-Parallel workers consume elapsed time once. To extend a task, tell Carbon
+Parallel workers consume elapsed time once. To extend a task, tell the lead
 “Give api-fix 90 minutes total and allow its integration suite 45 minutes.”
 You can also set these values in the terminal.
 

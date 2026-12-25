@@ -270,7 +270,7 @@ def main(argv):
         print("\n# Assigned AI Kit specialist\n")
         role = record["role"]
         print((ROLE_DIR / (role + ".md")).read_text().split("---\n", 2)[-1])
-        print("Work in this assigned role until its deliverable is ready. Report to Carbon. "
+        print("Work in this assigned role until its deliverable is ready. Report to the lead. "
               "For a ship, a non-chronicler leaves the working diff in this lane and reports it for review. "
               "The chronicler takes over the same lane to document and commit the verified milestone. "
               "Scouts remain read-only in the project. Use the task's First Mate channel for reports.")
@@ -278,7 +278,7 @@ def main(argv):
         entry = launcher.read_text().rstrip("\n") if launcher.is_file() else "ai"
         check = [entry, "orchestrate", "check", record["root"], "--kind", "test", "--name", "integration", "--minutes", "60", "--lane", lane, "--", "make", "test"]
         print("For a separately timed named build or test, adapt this command to the approved check:", " ".join(map(shlex.quote, check)))
-        print("Use the name and duration that Carbon provisioned and the real command. Return to Carbon when a new allowance is needed.")
+        print("Use the name and duration that the lead provisioned and the real command. Return to the lead when a new allowance is needed.")
         print("Write the handoff at", home / "data" / lane / "report.md",
               "with the reviewed paths or SHA, checks and outcomes, blockers, and demo instructions. "
               "Preserve earlier handoff evidence when the role changes.")

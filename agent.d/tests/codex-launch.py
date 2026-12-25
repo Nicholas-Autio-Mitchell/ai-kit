@@ -313,7 +313,7 @@ class LauncherTests(unittest.TestCase):
         text = stderr.split(RECIPE_HEADING, 1)[1]
         return text, [shlex.split(line, comments=True) for line in text.splitlines() if line.strip()]
 
-    def assert_settings(self, record, expected_model="gpt-6-astra", effort="ultra"):
+    def assert_settings(self, record, expected_model="gpt-6.3-astra", effort="ultra"):
         self.assertEqual(record["options"].get("-m"), expected_model)
         self.assertEqual(record["configs"].get("model_reasoning_effort"), effort)
 
@@ -341,7 +341,7 @@ class LauncherTests(unittest.TestCase):
             {"models": [None, "bad row"]},
             {"models": [model("gpt-5.6-sol", ["high", "ultra"])]},
             {"models": [model("future-other-model", ["max"], 0),
-                        model("gpt-6-astra", ["high", "ultra"], 10)]},
+                        model("gpt-6.3-astra", ["high", "ultra"], 10)]},
         ]
         for contents in cases:
             with self.subTest(cache=contents):
@@ -359,13 +359,13 @@ class LauncherTests(unittest.TestCase):
         ]:
             with self.subTest(levels=levels):
                 self.cache({"models": [model("other", ["ultra"], 0),
-                                       model("gpt-6-astra", levels, 50)]})
+                                       model("gpt-6.3-astra", levels, 50)]})
                 record = self.successful("codex", env={"AGENT_NO_AGENTS": "1"})
                 self.assert_settings(record, effort=expected)
 
     def test_known_model_overrides_have_model_specific_fallbacks(self):
         for slug, effort in [
-            ("gpt-5.6-sol", "ultra"), ("gpt-5.6-terra", "ultra"),
+            ("gpt-6-astra", "ultra"), ("gpt-5.6-sol", "ultra"), ("gpt-5.6-terra", "ultra"),
             ("gpt-5.6-luna", "max"), ("gpt-5.5", "xhigh"),
         ]:
             with self.subTest(model=slug):
@@ -374,7 +374,7 @@ class LauncherTests(unittest.TestCase):
                 self.assert_settings(record, slug, effort)
 
     def test_override_model_uses_its_own_cache_entry(self):
-        self.cache({"models": [model("gpt-6-astra", ["ultra"]),
+        self.cache({"models": [model("gpt-6.3-astra", ["ultra"]),
                                model("custom-model", ["low", "high"], 90)]})
         record = self.successful("codex", env={"AGENT_CODEX_MODEL": "custom-model",
                                                "AGENT_NO_AGENTS": "1"})
@@ -390,7 +390,7 @@ class LauncherTests(unittest.TestCase):
         self.assertFalse(Path(str(self.repo) + ".worktrees").exists())
 
     def test_explicit_effort_wins_with_or_without_model_cache(self):
-        self.cache({"models": [model("gpt-6-astra", ["ultra"])]})
+        self.cache({"models": [model("gpt-6.3-astra", ["ultra"])]})
         record = self.successful("codex", env={"AGENT_CODEX_EFFORT": "high", "AGENT_NO_AGENTS": "1"})
         self.assert_settings(record, effort="high")
         record = self.successful("codex", env={
@@ -398,6 +398,12 @@ class LauncherTests(unittest.TestCase):
             "AGENT_NO_AGENTS": "1",
         })
         self.assert_settings(record, "custom-model", "medium")
+
+    def test_a_bare_launch_is_codex_on_astra_at_ultra(self):
+        record = self.successful("task", env={"AGENT_NO_AGENTS": "1"})
+        self.assertEqual(record["agent"], "codex")
+        self.assertEqual(record["prompts"], ["task"])
+        self.assert_settings(record)
 
     # ---- Codex launch -----------------------------------------------------
 
@@ -729,7 +735,7 @@ class LauncherTests(unittest.TestCase):
     def test_gemini_waits_interactively_or_delivers_a_guarded_prompt(self):
         record = self.successful("gemini")
         self.assertEqual(record["argv"], [
-            "--model", "gemini-4-carbon[context=1m,reasoning_effort=high]",
+            "--model", "gemini-4-neon[context=1m,reasoning_effort=xhigh]",
             "--yolo", "--sandbox", "disabled", "--trust",
         ])
         self.assertEqual(record["team"], {})

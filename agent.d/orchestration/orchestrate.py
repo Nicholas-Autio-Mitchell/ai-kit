@@ -1,4 +1,4 @@
-"""Launch the Carbon lead in an AI Kit-owned First Mate checkout."""
+"""Launch the Gemini lead in an AI Kit-owned First Mate checkout."""
 import argparse
 import contextlib
 import datetime
@@ -21,7 +21,7 @@ FLEET_HOME = Path(os.environ.get("AI_ORCHESTRATE_HOME") or inherited_fleet or DA
 SOURCE = Path(os.environ.get("AI_FIRSTMATE_SOURCE") or DATA / "firstmate").expanduser().resolve()
 REVISION = "bcdeaba5771f94d83071d9776a74117f0792613b"
 UPSTREAM = "https://github.com/kunchenguid/firstmate.git"
-MODEL = os.environ.get("AGENT_GEMINI_MODEL") or "gemini-4-carbon[context=1m,reasoning_effort=high]"
+MODEL = os.environ.get("AGENT_GEMINI_MODEL") or "gemini-4-neon[context=1m,reasoning_effort=xhigh]"
 USAGE = """ai orchestrate [--continue] [--] [PROMPT ...]
 ai orchestrate prepare | doctor | board | status [TASK]
 ai orchestrate board share [--http | --https] [--address IP] [--port PORT] [--cert FILE --key FILE]
@@ -33,7 +33,7 @@ ai orchestrate check TASK --kind {build,test} --name NAME --minutes N [--lane LA
 ai orchestrate dispatch TASK LANE ROLE [--pass PASS] -- FIRST_MATE_SPAWN_ARGUMENTS ...
 ai orchestrate steer TASK LANE --pass PASS -- MESSAGE ...
 
-Start in your development folder or checkout. Carbon can read that workspace.
+Start in your development folder or checkout. The lead can read that workspace.
 Enroll only repositories where you want workers to run. Commits stay local.
 Use -- before a prompt that starts with a command name."""
 
@@ -71,7 +71,7 @@ def lock(path, exclusive_session=False):
         try:
             fcntl.flock(stream, fcntl.LOCK_EX | (fcntl.LOCK_NB if exclusive_session else 0))
         except BlockingIOError:
-            raise ValueError("Carbon is already running for this fleet. Use its terminal or 'ai orchestrate board'.") from None
+            raise ValueError("The lead is already running for this fleet. Use its terminal or 'ai orchestrate board'.") from None
         yield
 
 
@@ -222,7 +222,7 @@ def launch(args):
     elif args and args[0].startswith("-"):
         raise ValueError(f"Unknown option {args[0]}. See 'ai orchestrate --help'.")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise ValueError("The Carbon lead needs an interactive terminal for First Mate's completion hooks.")
+        raise ValueError("The lead needs an interactive terminal for First Mate's completion hooks.")
     context = Path.cwd().resolve()
     cli = ["cursor-agent", "--workspace", str(FLEET_HOME), "--model", MODEL, "--trust", "--yolo", "--sandbox", "disabled"]
     if context != FLEET_HOME:
@@ -243,7 +243,7 @@ def launch(args):
             companion = subprocess.Popen([sys.executable, str(HERE / "board.py"), "watch"],
                                          cwd=FLEET_HOME, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
         try:
-            print(f"Carbon · {context}\nBoard: {board_url or 'ai orchestrate board local'}", file=sys.stderr, flush=True)
+            print(f"Lead · {context}\nBoard: {board_url or 'ai orchestrate board local'}", file=sys.stderr, flush=True)
             return subprocess.call(cli, cwd=FLEET_HOME)
         finally:
             companion.terminate()

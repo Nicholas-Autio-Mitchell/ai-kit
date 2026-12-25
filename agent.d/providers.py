@@ -43,7 +43,7 @@ if shutil.which("codex"):
     else:
         print("  ✓ Codex signed in.")
         models = json_probe("codex", "debug", "models").get("models")
-        requested = os.getenv("AGENT_CODEX_MODEL") or "gpt-6-astra"
+        requested = os.getenv("AGENT_CODEX_MODEL") or "gpt-6.3-astra"
         if isinstance(models, list) and models:
             models = [m for m in models if isinstance(m, dict) and m.get("slug")]
             if any(m["slug"] == requested for m in models):
@@ -60,7 +60,7 @@ if shutil.which("cursor-agent"):
         print("  ✓ Cursor signed in.")
         catalog = probe("cursor-agent", "models") or ""
         ids = set(re.findall(r"^(\S+) - ", catalog, re.MULTILINE))
-        requested = os.getenv("AGENT_GEMINI_MODEL") or "gemini-4-carbon-high"
+        requested = os.getenv("AGENT_GEMINI_MODEL") or "gemini-4-neon-xhigh"
         family, _, params = requested.partition("[")
         effort = re.search(r"(?:^|,)\s*reasoning_effort=([^,\]]+)", params)
         entry = family + "-" + effort[1] if effort else family

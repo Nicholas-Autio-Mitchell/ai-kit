@@ -272,7 +272,7 @@ echo "=== 2. claude in a worktree: placement, flags, environment, scaffold ==="
 R1="$(make_repo repo1 --envrc --allow)"
 exclude1="$R1/.git/info/exclude"
 exclude_sum="$(cksum <"$exclude1")"
-AI_TEST_OBSERVE=1 AI_TEST_COMMIT=1 AGENT_NO_AGENTS=0 run_ai "$R1" "$OUT/t2" wt -n alpha "task"
+AI_TEST_OBSERVE=1 AI_TEST_COMMIT=1 AGENT_NO_AGENTS=0 run_ai "$R1" "$OUT/t2" wt claude -n alpha "task"
 wt2="$(sed -n 's/^worktree: *//p' "$OUT/t2.stderr")"
 case "$wt2" in
   "$WORK/repo1.worktrees/alpha-"*) ok "worktree created in <repo>.worktrees/ ($(basename "$wt2"))" ;;
@@ -439,7 +439,7 @@ have "$OUT/t9c.stderr" "no launch-time session name" && ok "codex prints the /na
 have "$OUT/t9c" "ARGV_END" && ! have "$OUT/t9c" "ARG:--name" && ok "--name not passed to codex" \
   || bad "--name wrongly passed to codex (or codex never ran)"
 # direnv plays no part in --name; AGENT_DIRENV=0 keeps the claude launch short.
-AI_TEST_OLD_CLAUDE=1 AGENT_DIRENV=0 run_ai "$R1" "$OUT/t9d" -n legacy "task"
+AI_TEST_OLD_CLAUDE=1 AGENT_DIRENV=0 run_ai "$R1" "$OUT/t9d" claude -n legacy "task"
 have "$OUT/t9d.stderr" "no --name flag" && ok "an older claude degrades to a note" || bad "no degradation note"
 have "$OUT/t9d" "ARGV_END" && ! have "$OUT/t9d" "ARG:--name" && ok "--name withheld from old CLI" \
   || bad "--name passed to a CLI that lacks it (or claude never ran)"
@@ -633,7 +633,7 @@ run_ai "$R22" "$OUT/t22b" worktrees --fix
 echo
 echo "=== 24. -n is sanitized for paths/refs but kept as the session label ==="
 R23="$(make_repo repo23 --envrc --allow)"
-AGENT_DIRENV=0 run_ai "$R23" "$OUT/t23" wt -n 'Team/API $(touch '"$ROOT"'/pwned-name)`id`' "task"
+AGENT_DIRENV=0 run_ai "$R23" "$OUT/t23" wt claude -n 'Team/API $(touch '"$ROOT"'/pwned-name)`id`' "task"
 [ -e "$ROOT/pwned-name" ] && bad "SECURITY: --name injected via the printed recipe" \
   || ok "--name cannot inject into printed commands"
 wt23="$(sed -n 's/^worktree: *//p' "$OUT/t23.stderr")"

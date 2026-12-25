@@ -141,7 +141,7 @@ case "${0##*/} $*" in
   *' --version') echo 1.0 ;;
   'claude auth status --json') printf '{"loggedIn":%s,"email":"private@example.invalid"}\\n' "${INSTALL_TEST_SIGNED_IN:-true}" ;;
   'codex login status') [ "${INSTALL_TEST_SIGNED_IN:-true}" = true ] ;;
-  'codex debug models') echo '{"models":[{"slug":"fixture-sol","visibility":"list","priority":0},{"slug":"gpt-6-astra"}]}' ;;
+  'codex debug models') echo '{"models":[{"slug":"fixture-sol","visibility":"list","priority":0},{"slug":"gpt-6.3-astra"}]}' ;;
   'cursor-agent status --format json') printf '{"isAuthenticated":%s}\\n' "${INSTALL_TEST_SIGNED_IN:-true}" ;;
   'cursor-agent models') printf '%s\\n' 'gemini-4-carbon-high - Carbon High' 'gemini-4-neon-xhigh - Neon Extra High' ;;
   *) exit 1 ;;
@@ -225,15 +225,15 @@ esac
 
     def test_installer_checks_configured_models_without_disclosing_account_details(self):
         output = self.successful(self.install()).stderr
-        self.assertIn("Cursor catalogue lists gemini-4-carbon-high", output)
-        self.assertIn("Codex catalogue lists gpt-6-astra", output)
+        self.assertIn("Cursor catalogue lists gemini-4-neon-xhigh", output)
+        self.assertIn("Codex catalogue lists gpt-6.3-astra", output)
         self.assertIn("Claude signed in. Requested model opus resolves at launch.", output)
         self.assertNotIn("private@example.invalid", output)
         output = self.successful(self.install(env={
-            "AGENT_GEMINI_MODEL": "gemini-4-neon[context=1m,reasoning_effort=xhigh]",
+            "AGENT_GEMINI_MODEL": "gemini-4-carbon[context=1m,reasoning_effort=high]",
             "AGENT_CODEX_MODEL": "unavailable", "AGENT_CLAUDE_MODEL": "fable",
         })).stderr
-        self.assertIn("Cursor catalogue lists gemini-4-neon-xhigh", output)
+        self.assertIn("Cursor catalogue lists gemini-4-carbon-high", output)
         self.assertIn("Codex catalogue does not list unavailable", output)
         self.assertIn("Requested model fable resolves at launch.", output)
 

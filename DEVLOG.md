@@ -12,6 +12,36 @@ Conventions:
 
 ---
 
+## 2026-12-25 — Codex on GPT-6.3 Astra by default; a Gemini 4 Neon lead
+
+**What** — A bare `ai` now launches Codex on `gpt-6.3-astra` at its highest
+effort (ultra); `ai claude` selects Claude. `ai gemini` and the `ai
+orchestrate` lead default to
+`gemini-4-neon[context=1m,reasoning_effort=xhigh]`. The provider checks
+(`providers.py`, `install.sh`) expect `gpt-6.3-astra` and
+`gemini-4-neon-xhigh`, and `gpt-6.3-astra` joins the ultra effort fallback.
+The lead, until now named after its model ("Carbon"), is "the lead" in the
+code, the help and both READMEs, and lead.mdc's worker-model examples name
+GPT-6.3 Astra and Gemini Neon.
+
+**Why** — The owner asked for the latest models. This machine's Codex
+catalogue lists `gpt-6.3-astra` ("GPT-6.3-Astra", priority 1, efforts up to
+ultra), and the owner's own Codex configuration already uses it. `cursor-agent
+models` lists `gemini-4-neon-{low..xhigh}` ahead of Carbon, which tops out at
+high. Both defaults are pinned, not picked from the catalogues at launch:
+catalogue order is not release order, and the project's rule is never to
+change models silently. A model-neutral name for the lead stays true when its
+model changes.
+
+**How verified** — The exact Neon string was checked live with `cursor-agent
+-p --mode ask`, and an invalid parameter is rejected ("Cannot use this
+model"). Tests that relied on Claude being the default now name `claude`
+(direnv-worktree sections 2, 10 and 24), and a new codex-launch test pins a
+bare launch to Codex, `gpt-6.3-astra` and ultra. The
+never-silently-change-models tests still pass. Exported on its own, this
+commit passes codex-launch.sh (34/34), install.sh (43: 42 ok, 1 platform skip)
+and direnv-worktree.sh (99 passed, 0 failed).
+
 ## 2026-11-30 — Browser PIN sign-in
 
 The board's sign-in form now keeps its origin on same-origin submissions.

@@ -26,7 +26,7 @@ EOF
   fi
 
   cat <<EOF
-$invoked_as: run Claude (default), Codex, or Gemini autonomously.
+$invoked_as: run Claude, Codex (default), or Gemini autonomously.
 
 usage: $invoked_as [wt] [claude|codex|gemini] [-b REF] [-n NAME] [--] [prompt...]
        $invoked_as worktrees [--fix]
@@ -36,7 +36,7 @@ modes:
   (default)  work in place, on the current branch
   wt         work on a new branch, in a new worktree under <repo>.worktrees/
   worktrees  audit this repository's worktrees and direnv; --fix repairs them
-  orchestrate  start the Carbon lead and its First Mate fleet
+  orchestrate  start the Gemini lead and its First Mate fleet
 
 options:
   -b, --base REF   base of the worktree branch (default: the current branch)
@@ -46,8 +46,8 @@ options:
 
 defaults:
   claude opus, --effort max, permission prompts skipped (dontAsk fallback)
-  codex  gpt-6-astra, highest effort, fast tier, --search, no sandbox/approvals
-  gemini Gemini 4 Carbon via Cursor, 1M context, High effort, Run Everything
+  codex  gpt-6.3-astra, highest effort, fast tier, --search, no sandbox/approvals
+  gemini Gemini 4 Neon via Cursor, 1M context, Extra High effort, Run Everything
   team   architect, chronicler, critic, precision-coder, researcher,
          security-auditor, test-engineer (temporary, hidden from git)
 
@@ -56,8 +56,8 @@ environment (with defaults):
   AGENT_CLAUDE_EFFORT           max                 (empty: omit the flag)
   AGENT_CLAUDE_PERMISSION_MODE  dontAsk             (empty: omit the flag)
   AGENT_CLAUDE_SETTING_SOURCES  user,project,local  (empty: omit the flag)
-  AGENT_GEMINI_MODEL            gemini-4-carbon[context=1m,reasoning_effort=high]
-  AGENT_CODEX_MODEL             gpt-6-astra
+  AGENT_GEMINI_MODEL            gemini-4-neon[context=1m,reasoning_effort=xhigh]
+  AGENT_CODEX_MODEL             gpt-6.3-astra
   AGENT_CODEX_EFFORT            the model's highest
   AGENT_CODEX_TIER              fast                (empty: omit the flag)
   AGENT_CODEX_SEARCH            1                   (0: omit --search)
@@ -70,7 +70,7 @@ environment (with defaults):
 examples:
   $invoked_as "Fix the failing auth test"
   $invoked_as wt codex -b main -n limiter "Add rate limiting to the API"
-  AGENT_CLAUDE_MODEL=sonnet $invoked_as      # no prompt: an interactive session
+  AGENT_CLAUDE_MODEL=sonnet $invoked_as claude   # no prompt: an interactive session
 EOF
   exit 0
 }
@@ -116,7 +116,7 @@ CLAUDE_EFFORT="${AGENT_CLAUDE_EFFORT-max}"
 CLAUDE_PERMISSION_MODE="${AGENT_CLAUDE_PERMISSION_MODE-dontAsk}"
 CLAUDE_SETTING_SOURCES="${AGENT_CLAUDE_SETTING_SOURCES-user,project,local}"
 
-# The requested default is Astra, even with an absent or stale CLI cache.
+# The requested default is GPT-6.3 Astra, even with an absent or stale CLI cache.
 # The cache is an optional capability hint for the SELECTED model, not a ranking
 # of model quality or a promise of account access. Never silently change models.
 codex_effort() {  # $1 = model; prints its highest advertised effort
@@ -142,7 +142,7 @@ print(next((e for e in ranked if e in supported), ""))
 PY
 }
 
-CODEX_MODEL="${AGENT_CODEX_MODEL:-gpt-6-astra}"
+CODEX_MODEL="${AGENT_CODEX_MODEL:-gpt-6.3-astra}"
 CODEX_EFFORT="${AGENT_CODEX_EFFORT:-}"   # empty => resolved per model below
 CODEX_TIER="${AGENT_CODEX_TIER-fast}"
 # Explicit empty value also disables --search.
@@ -250,8 +250,8 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# The agent name is optional; Claude is the default.
-agent="${agent:-claude}"
+# The agent name is optional; Codex is the default.
+agent="${agent:-codex}"
 
 # Resolve only for Codex launches: help, worktree audits, and Claude must work
 # even if a Codex override has no known capabilities.
@@ -259,7 +259,7 @@ if [ "$agent" = codex ] && [ "$audit" -eq 0 ] && [ -z "$CODEX_EFFORT" ]; then
   CODEX_EFFORT="$(codex_effort "$CODEX_MODEL" || true)"
   if [ -z "$CODEX_EFFORT" ]; then
     case "$CODEX_MODEL" in
-      gpt-6-astra|gpt-5.6-sol|gpt-5.6|gpt-5.6-terra) CODEX_EFFORT=ultra ;;
+      gpt-6.3-astra|gpt-6-astra|gpt-5.6-sol|gpt-5.6|gpt-5.6-terra) CODEX_EFFORT=ultra ;;
       gpt-5.6-luna) CODEX_EFFORT=max ;;
       gpt-5.5|gpt-5.3-codex-spark) CODEX_EFFORT=xhigh ;;
       *)
@@ -632,7 +632,7 @@ if [ "$agent" = gemini ]; then
     echo "Cursor Agent CLI is required for Gemini. Install it from https://cursor.com/docs/cli/installation." >&2
     exit 127
   fi
-  GEMINI_MODEL="${AGENT_GEMINI_MODEL:-gemini-4-carbon[context=1m,reasoning_effort=high]}"
+  GEMINI_MODEL="${AGENT_GEMINI_MODEL:-gemini-4-neon[context=1m,reasoning_effort=xhigh]}"
 fi
 
 # ---- Establish the working root --------------------------------------------

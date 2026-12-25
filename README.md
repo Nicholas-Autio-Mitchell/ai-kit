@@ -49,14 +49,14 @@ ai orchestrate [--continue] [--] [prompt...]
 ```
 
 ```bash
-ai "Add a rate limiter to the API"         # Claude, in place
-ai codex "Fix the failing auth test"       # Codex, in place
+ai "Add a rate limiter to the API"         # Codex, in place
+ai claude "Fix the failing auth test"      # Claude, in place
 ai gemini "Review the rollout plan"        # Gemini via Cursor
 ai                                         # interactive session, same setup
 ai wt -n auth "Refactor the login flow"    # new branch + worktree, named auth
 ai wt codex -b main "Start the v2 API"     # Codex, in a worktree cut from main
 ai worktrees --fix                         # audit and repair this repo's worktrees
-AGENT_CLAUDE_MODEL=sonnet ai "Fix a typo"  # override a default for one run
+AGENT_CLAUDE_MODEL=sonnet ai claude        # override a default for one run
 ```
 
 - **In place** (default) runs at the repository root, on your current branch.
@@ -67,18 +67,18 @@ AGENT_CLAUDE_MODEL=sonnet ai "Fix a typo"  # override a default for one run
   worktree.
 - **`ai worktrees`** audits this repo's worktrees and their direnv state;
   `--fix` applies the safe repairs.
-- `claude` is the default agent. Put `--` before a prompt that starts with `-`.
+- `codex` is the default agent. Put `--` before a prompt that starts with `-`.
 
 ## Orchestration
 
 After running the fleet setup, start in the directory that contains your repositories.
-Carbon can read across that directory. Name a checkout when you ask for changes
+The lead can read across that directory. Name a checkout when you ask for changes
 and it can enroll that project and dispatch workers into isolated worktrees.
 
 ```bash
 ai orchestrate doctor       # check fleet dependencies, sign-ins and model access
 cd ~/dev
-ai orchestrate              # talk to Carbon
+ai orchestrate              # talk to the lead
 ai orchestrate board share  # share the PIN-protected board (use --http for plain HTTP)
 ai orchestrate board        # show the shared URL, or open the local Lavish board
 ```
@@ -93,12 +93,12 @@ commits stay local until you ask to publish. [Setup, time budgets and recovery](
 - **Claude:** `--model opus` (the latest Opus), `--effort max`, no permission
   prompts (`--dangerously-skip-permissions`, falling back to
   `--permission-mode dontAsk`), and `--setting-sources user,project,local`.
-- **Codex:** `gpt-6-astra` at its highest supported reasoning effort, the fast
-  service tier, live web search, and
+- **Codex** (default): `gpt-6.3-astra` at its highest supported reasoning
+  effort, the fast service tier, live web search, and
   `--dangerously-bypass-approvals-and-sandbox`.
-- **Gemini** uses Carbon with 1M context and High effort in Cursor's Run
-  Everything mode. Use `cursor-agent models` to see your account's choices and
-  `AGENT_GEMINI_MODEL` to select one.
+- **Gemini** uses Gemini 4 Neon with 1M context and Extra High effort in
+  Cursor's Run Everything mode. Use `cursor-agent models` to see your account's
+  choices and `AGENT_GEMINI_MODEL` to select one.
 - **Team:** architect, researcher, precision-coder, test-engineer, critic,
   security-auditor and chronicler, installed as `.claude/agents/*.md` or
   `.codex/agents/*.toml`, hidden from `git status`, and removed when the session

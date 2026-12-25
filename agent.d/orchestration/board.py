@@ -98,7 +98,7 @@ def render(snapshot, data, status):
             detail = " · ".join(str(v) for v in (task.get("repo"), "Worker finished" if state == "done" else state, doing) if v)
             item = row(task.get("name") or task_id, detail, task_id)
             (results if state == "done" else active).append(item)
-        # Carbon owns the decision on a blocker. Only First Mate's open decisions reach the top.
+        # The lead owns the decision on a blocker. Only First Mate's open decisions reach the top.
         for title, items, empty in (
             ("Needs your decision", decisions, "No open decisions."),
             ("Results and demos", results, "No completed work in this snapshot."),
