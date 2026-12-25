@@ -172,6 +172,7 @@ esac
             "XDG_DATA_HOME": str(self.home / ".local/share"),
             "XDG_CONFIG_HOME": str(self.home / ".config"),
             "PATH": self.path,
+            "AGENT_UPDATE": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
             "INSTALL_TEST_OS": "Darwin",

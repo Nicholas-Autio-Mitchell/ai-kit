@@ -78,6 +78,9 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 for _dv in ${!DIRENV_@}; do unset "$_dv"; done
 for _av in ${!AGENT_@}; do unset "$_av"; done
 unset _dv _av _gv
+# After the AGENT_* scrub. Belt and braces: FAKEBIN fakes cursor-agent too, and every
+# fake answers `update` with a no-op, so no launch here can reach a real updater.
+export AGENT_UPDATE=0
 rm -rf "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$CODEX_HOME"
 mkdir -p "$XDG_DATA_HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$CODEX_HOME"
 
@@ -98,6 +101,7 @@ setup_fakes() {
   cat > "$FAKEBIN/claude" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" = "--version" ] && { echo "0.0.0 (fake claude)"; exit 0; }
+[ "${1:-}" = update ] && exit 0
 if [ "${1:-}" = "--help" ]; then
   [ -n "${AI_TEST_OLD_CLAUDE:-}" ] || echo "  -n, --name <name>   Set a display name for this session"
   echo "  --model <model>  Model for the session"
@@ -126,6 +130,7 @@ EOF
   cat > "$FAKEBIN/codex" <<'EOF'
 #!/usr/bin/env bash
 [ "${1:-}" = "--version" ] && { echo "0.0.0 (fake codex)"; exit 0; }
+[ "${1:-}" = update ] && exit 0
 {
   echo "ARGV_BEGIN"
   for a in "$@"; do echo "ARG:$a"; done
@@ -138,6 +143,8 @@ EOF
 } > "$AI_TEST_OUT"
 exit 0
 EOF
+  # No section launches Gemini; this one only stands in for the real CLI's updater.
+  printf '#!/bin/sh\nexit 0\n' > "$FAKEBIN/cursor-agent"
   chmod +x "$FAKEBIN"/*
 }
 

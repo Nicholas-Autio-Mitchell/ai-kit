@@ -48,6 +48,7 @@ from pathlib import Path
 import signal
 import subprocess
 import sys
+import time
 
 agent = os.path.basename(sys.argv[0])
 args = sys.argv[1:]
@@ -55,6 +56,20 @@ signal.alarm(60)  # never outlive a broken test
 
 if args == ["--version"]:  # inert: an installer preflight may ask
     print("0.0.0 (fake %s)" % agent)
+    sys.exit(0)
+updates = os.environ.get("AI_TEST_UPDATES")
+if args == ["update"]:  # the launcher's pre-launch update, slow enough to be waited for
+    hold = os.environ.get("AI_TEST_HOLD_UPDATE")
+    if hold:
+        Path(hold).write_text("updating\n")
+    time.sleep(3 if hold else 0.2)
+    if updates:
+        with open(updates, "a") as log:
+            log.write(agent + "\n")
+    if agent in os.environ.get("AI_TEST_UPDATE_FAIL", "").split():
+        lines = "".join("%s update failed, line %d\x1b\n" % (agent, n) for n in range(1, 6))
+        os.write(1, (lines + "x" * 300 + "\r\x9b%s update failed, line 6" % agent).encode("latin-1"))
+        sys.exit(3)
     sys.exit(0)
 if args == ["--help"]:  # the launcher's probe for claude --name
     hold = os.environ.get("AI_TEST_HOLD_PROBE")
@@ -116,6 +131,7 @@ Path(os.environ["AI_TEST_RECORD"]).write_text(json.dumps({
     "branch": git("branch", "--show-current").strip(),
     "status": git("status", "--porcelain"),
     "exclude": exclude.read_text() if exclude and exclude.is_file() else None,
+    "updates": Path(updates).read_text() if updates and os.path.exists(updates) else None,
 }))
 
 team_change = os.environ.get("AI_TEST_TEAM")
@@ -241,6 +257,7 @@ class LauncherTests(unittest.TestCase):
             "PATH": self.path,
             "CODEX_HOME": str(self.cache_home),
             "AGENT_DIRENV": "0",
+            "AGENT_UPDATE": "0",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,
         })
@@ -416,6 +433,54 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(record["agent"], "codex")
         self.assertEqual(record["prompts"], ["task"])
         self.assert_settings(record)
+
+    # ---- Pre-launch CLI updates --------------------------------------------
+
+    def test_each_installed_cli_updates_once_before_the_agent_starts(self):
+        log = self.root / "updates.log"
+        process, record = self.launch("task", env={
+            "AGENT_UPDATE": "1", "AI_TEST_UPDATES": str(log), "AGENT_NO_AGENTS": "1"})
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertIn("updates:       claude, codex, cursor-agent (AGENT_UPDATE=0 skips)\n", process.stderr)
+        # The agent saw every update finished, and none ran after it.
+        self.assertEqual(sorted((record["updates"] or "").splitlines()), ["claude", "codex", "cursor-agent"])
+        self.assertEqual(log.read_text(), record["updates"])
+
+    def test_a_failed_update_warns_and_the_installed_cli_still_launches(self):
+        tmp = self.root / "tmp"
+        tmp.mkdir()
+        process, record = self.launch("task", env={
+            "AGENT_UPDATE": "1", "AI_TEST_UPDATE_FAIL": "codex", "TMPDIR": str(tmp),
+            "AGENT_NO_AGENTS": "1"})
+        self.assertEqual(process.returncode, 0, process.stderr)
+        self.assertEqual(record["agent"], "codex")
+        self.assertIn("WARN: codex update failed (exit 3); the installed version will be launched.\n"
+                      + "".join("      codex update failed, line %d\n" % n for n in (3, 4, 5))
+                      + "      " + "x" * 200 + "\n      codex update failed, line 6\n",
+                      process.stderr)  # the last five lines: split at CR, printable ASCII, 200 columns
+        self.assertEqual(process.stderr.count("WARN:"), 1)
+        self.assertEqual(os.listdir(tmp), [])  # the captured output is gone
+
+    def test_ctrl_c_during_the_updates_stops_the_launch_and_leaves_nothing(self):
+        ready = self.root / "updating"
+        status, stderr, record = self.interrupted("wt", "codex", "task", ready=ready, env={
+            "AGENT_UPDATE": "1", "AI_TEST_HOLD_UPDATE": str(ready)})
+        self.assertIn(status, (130, -signal.SIGINT), stderr)
+        self.assertIsNone(record)
+        self.assertFalse(Path(str(self.repo) + ".worktrees").exists())
+        self.assertEqual(self.git("branch", "--list", "codex/*"), "")
+
+    def test_no_updates_when_disabled_or_nothing_launches(self):
+        log = self.root / "updates.log"
+        on = {"AGENT_UPDATE": "1", "AI_TEST_UPDATES": str(log)}
+        for args, env in ((["task"], dict(on, AGENT_UPDATE="0")), (["--help"], on),
+                          (["--version"], on), (["worktrees"], on), (["--bogus"], on),
+                          (["wt", "-b", "no-such-ref", "task"], on),
+                          (["codex"], dict(on, AGENT_CODEX_MODEL="custom-model"))):
+            with self.subTest(args=args, env=env):
+                process, _ = self.launch(*args, env=env)
+                self.assertNotIn("updates:", process.stdout + process.stderr)
+                self.assertFalse(log.exists())
 
     # ---- Codex launch -----------------------------------------------------
 

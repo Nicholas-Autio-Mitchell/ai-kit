@@ -12,6 +12,85 @@ Conventions:
 
 ---
 
+## 2026-12-25 — Update claude, codex and cursor-agent before each launch
+
+**What** — New `agent.d/update-clis.sh` runs the own `update` of each
+installed `claude`, `codex` and `cursor-agent`, in parallel, from `/` with
+stdin from `/dev/null`, each bounded by `timeout -k 10 300` where GNU
+`timeout` exists. Output goes to a private temp directory. A failure or
+timeout prints one WARN line and at most five cleaned lines of output
+(printable ASCII, 200 columns), and the installed version launches. The script
+always exits 0; `AGENT_UPDATE=0` skips it.
+
+`bin/ai` runs it after every check, the fetch and the base-ref validation
+included, and before `mkdir`/`git worktree add`. So help, version, usage
+errors, `worktrees`, an unknown Codex model, a missing `cursor-agent` and a
+bad `-b` never update, and Ctrl-C leaves nothing behind. `orchestrate.py` runs
+it for the lead launch only, inside the exclusive lead lock and before `budget
+ensure-watch`; the helper subcommands the lead calls repeatedly (board,
+status, dispatch and the rest) never update. The lead now fails fast, before
+the lock, when `cursor-agent` is missing. `ai --help` lists `AGENT_UPDATE`,
+and both READMEs describe the updates and the Codex caveat below.
+
+**Why** — The owner wants the latest CLI versions, and with them the newest
+models, on every `ai` and `ai orchestrate` run. This deliberately reverses the
+2026-10-13 decision "Remove `ai update` and the Claude auto-update override"
+(users own their CLIs, so the launcher must not upgrade them), at the owner's
+request. Unlike the reverted 1,459-line `ai update`, it delegates to each
+vendor's own updater, which owns install-method handling, locking and
+verification, so there is no package-manager detection to get wrong. Each
+updater runs in a subshell, which keeps bash's job notices (the leak that got
+the old version reverted) off the terminal. The Ctrl-C handler (`trap - INT;
+kill -INT $$`) makes the script die of SIGINT, where Bash 3.2's `wait` would
+only return 130, so the launcher stops too. Rejected: throttling (not asked
+for); killing updaters on Ctrl-C (an interrupted installer is worse than a
+finished one); our own locking or version parsing.
+
+**How verified** — An independent critic review returned "hold" with two
+blockers, both fixed in correction pass 1: the lead updated and then failed
+when `cursor-agent` was missing (B1), and `ai wt -b bad-ref` updated and then
+refused (B2). Pass 1 also hardened the script (`timeout -k`, a neutral working
+directory, stricter output cleaning) and gave direnv-worktree.sh a
+`cursor-agent` fake: without it, deleting the `AGENT_UPDATE=0` guard line
+produced 34 real `cursor-agent update` calls. The test-engineer's recheck
+passed every cited item and found one new defect: updaters still running after
+Ctrl-C were left in a deleted working directory, and Node's `process.cwd()`
+threw ENOENT. Correction pass 2 runs them from `/` with absolute log paths,
+confirmed with the repro and a relative-`TMPDIR` case.
+
+The suites default to `AGENT_UPDATE=0`, and their fakes answer `update` with
+exit 0. New codex-launch tests cover ordering, the failure WARN, the skip, the
+no-update refusals and Ctrl-C. Final results with all three 2026-12-25
+changes: codex-launch.sh 39/39; direnv-worktree.sh 100 passed, 0 failed;
+install.sh 43 (42 ok, 1 platform skip, under a restricted PATH);
+orchestrate.sh and orchestration-worker.sh pass; test-budget 8,
+test-board-server 4, test-board-network 3; `bash -n` clean; shellcheck clean
+on update-clis.sh.
+
+Black-box checks with fake CLIs: three 2 s updaters take 2.2 s in total, each
+runs once, and all finish before the agent starts or the worktree exists. A
+failure warns and the launch continues, a TERM-ignoring updater is cut off,
+and `AGENT_UPDATE=0` skips. Help, version, `worktrees`, usage errors, an
+unknown model, a missing `cursor-agent` and a bad base never update. Ctrl-C
+leaves no worktree, branch, scaffold or temp directory. A planted `./codex`
+with `.` on `PATH` is never run. In orchestration, the updaters run while the
+lead lock is held. Containment: the real CLIs' symlink targets, versions
+(claude 2.1.358, codex 0.180.0, cursor-agent 2026.12.14) and install-directory
+listings were identical before and after every run.
+
+**Follow-ups** — known limits:
+
+- Bash 3.2 on macOS is unverified locally; the macOS CI job is the check.
+- Stock macOS without GNU `timeout` has no bound (a `shortcut:` comment in the
+  script).
+- After Ctrl-C, updaters already started finish in the background.
+- Per `codex update --help`, an applied Codex update can restart Codex's
+  managed background server and interrupt active or queued work. Use
+  `AGENT_UPDATE=0` while other Codex sessions or fleet workers run.
+- The real vendor updaters are never exercised by the tests, by design.
+- A launch can wait up to 310 s (the 300 s bound plus the 10 s kill grace).
+- An updater SIGKILLed for another reason (exit 137) is reported as timed out.
+
 ## 2026-12-25 — Claude runs without the specialist team
 
 **What** — `bin/ai` installs the seven-agent team, and the `DEVLOG.md`

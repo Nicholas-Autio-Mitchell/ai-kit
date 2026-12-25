@@ -223,6 +223,8 @@ def launch(args):
         raise ValueError(f"Unknown option {args[0]}. See 'ai orchestrate --help'.")
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise ValueError("The lead needs an interactive terminal for First Mate's completion hooks.")
+    if not shutil.which("cursor-agent"):
+        raise ValueError("Cursor Agent CLI is required for the lead. Install it from https://cursor.com/docs/cli/installation.")
     context = Path.cwd().resolve()
     cli = ["cursor-agent", "--workspace", str(FLEET_HOME), "--model", MODEL, "--trust", "--yolo", "--sandbox", "disabled"]
     if context != FLEET_HOME:
@@ -232,6 +234,7 @@ def launch(args):
     if args:
         cli += ["--", " ".join(args)]
     with lock(FLEET_HOME / "state/ai-kit-lead.lock", exclusive_session=True):
+        subprocess.call(["bash", str(HERE.parent / "update-clis.sh")])  # never fatal; AGENT_UPDATE=0 skips it
         helper("budget", "ensure-watch")
         try:
             board_url = shared_board()

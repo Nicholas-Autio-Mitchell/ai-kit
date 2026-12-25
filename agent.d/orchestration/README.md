@@ -49,6 +49,9 @@ and publishing its commits each require your direction.
 The board shows decisions, completed work, active tasks and the time of its
 last observation. After a restart, `ai orchestrate` reopens the fleet and
 `ai orchestrate --continue` also resumes Cursor's latest conversation.
+Like an `ai` launch, each lead launch first runs the installed `claude`,
+`codex` and `cursor-agent` updaters; set `AGENT_UPDATE=0` to skip them while
+Codex workers are running, because an applied Codex update can interrupt them.
 
 ## Open the board from another machine
 

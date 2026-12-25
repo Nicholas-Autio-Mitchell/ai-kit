@@ -3,8 +3,8 @@
 `ai` runs Claude Code, OpenAI Codex or Gemini through Cursor Agent in full-auto
 mode, either on your current branch or in a separate git worktree. With
 `ai orchestrate`, Gemini leads a team of specialists across repositories and
-reports decisions and completed work on a dashboard. Install, update and
-sign in to the provider CLIs you use.
+reports decisions and completed work on a dashboard. Install and sign in to
+the provider CLIs you use; `ai` runs each CLI's own updater before every launch.
 
 > **No sandbox, no approval prompts.** In place, the agent edits your working
 > tree and can commit to your branch. Use `wt` for anything risky, and run `ai`
@@ -111,6 +111,15 @@ commits stay local until you ask to publish. [Setup, time budgets and recovery](
 - **direnv:** if direnv is installed and the repository's `.envrc` is allowed,
   each worktree gets it linked and allowed, and the agent runs under
   `direnv exec`. ai-kit never installs direnv.
+- **Updates:** agent launches and the `ai orchestrate` lead launch first run
+  each installed CLI's own updater (`claude update`, `codex update`,
+  `cursor-agent update`) in parallel. A failure, or the 5-minute timeout where
+  GNU `timeout` exists, warns and the installed version launches;
+  `AGENT_UPDATE=0` skips the updates. Ctrl-C stops the launch; updates already
+  started finish in the background. Per `codex update --help`, an applied Codex
+  update can restart Codex's managed background server and interrupt active or
+  queued work, so use `AGENT_UPDATE=0` while other Codex sessions or fleet
+  workers are running.
 
 Every default can be overridden for a run with an `AGENT_*` environment
 variable; `ai --help` lists them.

@@ -50,6 +50,7 @@ defaults:
   gemini Gemini 4 Neon via Cursor, 1M context, Extra High effort, Run Everything
   team   codex only: architect, chronicler, critic, precision-coder, researcher,
          security-auditor, test-engineer (temporary, hidden from git)
+  update every installed agent CLI runs its own updater first, in parallel
 
 environment (with defaults):
   AGENT_CLAUDE_MODEL            opus
@@ -66,6 +67,7 @@ environment (with defaults):
   AGENT_SUPPORT_DIR             $support_dir
   AGENT_NO_AGENTS               0                   (1: skip Codex's team)
   AGENT_NO_GPG_SIGN             1                   (0: keep commit signing)
+  AGENT_UPDATE                  1                   (0: skip the pre-launch CLI updates)
 
 examples:
   $invoked_as "Fix the failing auth test"
@@ -703,12 +705,17 @@ if [ "$use_worktree" -eq 1 ]; then
   # $wt_root hangs off the MAIN worktree, not the current one, so launching from
   # inside a worktree still lands the new tree beside its siblings.
   work_dir="$wt_root/${slug}-${stamp}"
-
-  mkdir -p "$wt_root"
-  git -C "$repo" worktree add -b "$branch" "$work_dir" "$base"
 else
   work_dir="${repo:-$PWD}"
   base=""
+fi
+
+# Every check has passed, the base ref's included, and nothing exists yet, so a
+# Ctrl-C during the CLI updates leaves nothing behind.
+"$BASH" "$bundled_dir/update-clis.sh" || true   # never fatal; AGENT_UPDATE=0 skips it
+if [ "$use_worktree" -eq 1 ]; then
+  mkdir -p "$wt_root"
+  git -C "$repo" worktree add -b "$branch" "$work_dir" "$base"
 fi
 
 # State of the tree as we found it, so the agent can report exactly what it did
